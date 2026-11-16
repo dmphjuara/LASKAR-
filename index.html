@@ -24,16 +24,29 @@
       measurementId: "G-EK1HLC7NZS"
     };
 
-         // 1. Inisialisasi Firebase App
+            // Inisialisasi Firebase
     firebase.initializeApp(firebaseConfig);
     
-    // 2. Inisialisasi Database Firestore (Hanya SATU kali saja)
-    const db = firebase.firestore(); 
+    // Inisialisasi Database Firestore
+    const db = firebase.firestore();
     
-    // 3. Gunakan pengaturan Long Polling TERKUAT (Hanya SATU kali saja)
-    db.settings({    
-      experimentalForceLongPolling: true  
-    });
+    // PERBAIKAN: Aktifkan auto-detect Long Polling untuk mengatasi masalah koneksi/timeout
+    db.settings({ experimentalAutoDetectLongPolling: true });
+
+    // >>> TAMBAHKAN SCRIPT INI DI SINI <<<
+    db.enablePersistence()
+      .then(() => {
+        console.log("Offline cache (Persistence) berhasil aktif!");
+      })
+      .catch((err) => {
+        if (err.code === 'failed-precondition') {
+          // Terjadi jika ada tab aplikasi lain yang juga sedang terbuka di browser
+          console.warn("Persistence gagal: Multi-tab terbuka secara bersamaan.");
+        } else if (err.code === 'unimplemented') {
+          // Browser lama tidak mendukung penyimpanan IndexedDB
+          console.warn("Persistence gagal: Browser tidak mendukung offline cache.");
+        }
+      });
 
     tailwind.config = {
       theme: {
@@ -189,6 +202,31 @@
     let currentAdminSearch = '';
     let currentAdminFilterJenis = 'ALL';
     let currentAdminFilterDana = 'ALL';
+    // 1. Tambahkan fungsi ini di bagian script global Anda
+function fetchSubmissionsFromFirebase() {
+  db.collection("submissions")
+    .get()
+    .then((querySnapshot) => {
+      submissions = [];
+      querySnapshot.forEach((doc) => {
+        submissions.push({
+          id: doc.id,
+          ...doc.data()
+        });
+      });
+      console.log("Berhasil memuat data dari Firebase:", submissions.length, "data.");
+      renderApp();
+    })
+    .catch((error) => {
+      console.error("Gagal mengambil data dari Firebase: ", error);
+    });
+}
+
+// 2. Pastikan fungsi ini dipanggil saat halaman pertama kali dibuka
+window.addEventListener('DOMContentLoaded', () => {
+  verifyAndLoadSession();
+  fetchSubmissionsFromFirebase(); // Memanggil data dari Firestore agar kembali terisi
+});
 
     function createEncryptedToken(user) {
       const payload = {
@@ -2008,9 +2046,9 @@
       input.value = split[1] !== undefined ? rupiah + ',' + split[1] : rupiah;
     }
 
-        function loadSubmissionsFromCloud() {
+    function loadSubmissionsFromCloud() {
       Promise.all([
-        db.collection("submissions").get(), // <--- Ganti menjadi ini agar aman
+        db.collection("submissions").orderBy("createdAt", "desc").get(),
         db.collection("archives").get()
       ]).then(([subSnapshot, archSnapshot]) => {
         let tempSubmissions = [];
