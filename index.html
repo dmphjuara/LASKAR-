@@ -11,7 +11,7 @@
   <!-- Firebase App & Firestore via CDN -->
   <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore-compat.js"></script>
-
+ 
   <script>
     // Konfigurasi Firebase
     const firebaseConfig = {
@@ -23,7 +23,7 @@
       appId: "1:1005600053571:web:6497849db835a4e9e9b7f6",
       measurementId: "G-EK1HLC7NZS"
     };
-
+ 
             // Inisialisasi Firebase
     firebase.initializeApp(firebaseConfig);
     
@@ -32,7 +32,7 @@
     
     // PERBAIKAN: Aktifkan auto-detect Long Polling untuk mengatasi masalah koneksi/timeout
     db.settings({ experimentalAutoDetectLongPolling: true });
-
+ 
     // >>> TAMBAHKAN SCRIPT INI DI SINI <<<
     db.enablePersistence()
       .then(() => {
@@ -47,7 +47,7 @@
           console.warn("Persistence gagal: Browser tidak mendukung offline cache.");
         }
       });
-
+ 
     tailwind.config = {
       theme: {
         extend: {
@@ -90,17 +90,41 @@
       background: #cbd5e1;
       border-radius: 8px;
     }
+    /* Background logo MPQ (watermark) */
+    body::before, .login-bg::before {
+      content: "";
+      position: fixed;
+      inset: 0;
+      background-image: url('logo-mpq.png'), url('logo-mpg.png');
+      background-repeat: no-repeat;
+      background-position: center;
+      background-size: min(70vmin, 560px);
+      opacity: 0.15;
+      pointer-events: none;
+    }
+    body::before { z-index: -1; }
+    .login-bg { position: relative; isolation: isolate; }
+    .login-bg::before { z-index: -1; }
+ 
+    /* Di layar lebar, logo di tengah area konten (di luar header & sidebar) */
+    @media (min-width: 768px) {
+      body::before { top: 100px; left: 18rem; }
+    }
+ 
+    /* Panel putih dibuat tembus pandang agar logo terlihat */
+    main .bg-white, #app aside { background-color: rgba(255, 255, 255, 0.45); backdrop-filter: none; }
+    main .bg-slate-50\/50, main .bg-slate-50\/60, main .bg-slate-50\/80, main .bg-slate-50 { background-color: rgba(248, 250, 252, 0.35); }
   </style>
 </head>
 <body class="bg-gradient-to-br from-emerald-50 via-slate-50 to-amber-50/30 text-slate-800 min-h-screen flex flex-col font-serif">
-
+ 
   <div id="app" class="flex-1 flex flex-col">
     <!-- Content rendered by JS -->
   </div>
-
+ 
   <!-- Notification Toast Container -->
   <div id="toast-container" class="fixed bottom-5 right-5 z-50 flex flex-col gap-3 pointer-events-none"></div>
-
+ 
   <!-- Modal Pratinjau Berkas -->
   <div id="file-modal" class="fixed inset-0 bg-slate-900/70 backdrop-blur-md z-50 hidden flex items-center justify-center p-4">
     <div class="bg-white rounded-3xl shadow-2xl max-w-lg w-full overflow-hidden border border-emerald-100 transform transition-all">
@@ -129,7 +153,7 @@
             <p class="text-xs text-emerald-600 font-bold mt-0.5"><i class="fa-solid fa-circle-check"></i> Status: Aman & Terverifikasi</p>
           </div>
         </div>
-
+ 
         <div id="modal-preview-container" class="bg-white p-6 rounded-2xl border border-slate-200/80 text-center space-y-2 shadow-sm">
           <!-- Konten pratinjau dinamis -->
         </div>
@@ -144,7 +168,7 @@
       </div>
     </div>
   </div>
-
+ 
   <!-- Modal Konfirmasi Arsip Otomatis -->
   <div id="archive-modal" class="fixed inset-0 bg-slate-900/70 backdrop-blur-md z-50 hidden flex items-center justify-center p-4">
     <div class="bg-white rounded-3xl shadow-2xl max-w-md w-full overflow-hidden border border-slate-200">
@@ -178,14 +202,14 @@
       </div>
     </div>
   </div>
-
+ 
   <script>
-    const MPQ_LOGO_HTML = `<img src="logo-mpq.png" alt="Logo MPQ UMS" class="w-full h-full object-contain" onError="this.onerror=null; this.parentElement.innerHTML='<i class=\'fa-solid fa-book-quran text-mpq-900 text-2xl\'></i>';" />`;
-
+    const MPQ_LOGO_HTML = `<img src="logo-mpq.png" alt="Logo MPQ UMS" class="w-full h-full object-contain" onError="this.onerror=null; this.parentElement.innerHTML='<i class=&quot;fa-solid fa-book-quran text-mpq-900 text-2xl&quot;></i>';" />`;
+ 
     const ACCOUNTS = [
       { email: 'dmphjuara@gmail.com', pass: 'dmphjuara45!', name: "DMPH JUARA", nim: "PENGURUS-DMPH", role: 'dmph' }
     ];
-
+ 
     let sessionToken = localStorage.getItem('LASKAR_SESSION_TOKEN') || null;
     let currentUser = null; 
     let currentTab = 'form'; 
@@ -198,11 +222,11 @@
     let currentStatCategory = 'capaian';
     let mahasiswaStatCategory = 'capaian'; 
     let archiveStatCategory = 'capaian'; // State filter kategori untuk di dalam arsip
-
+ 
     let currentAdminSearch = '';
     let currentAdminFilterJenis = 'ALL';
     let currentAdminFilterDana = 'ALL';
-
+ 
     function createEncryptedToken(user) {
       const payload = {
         email: user.email,
@@ -212,7 +236,7 @@
       };
       return btoa(JSON.stringify(payload));
     }
-
+ 
     function verifyAndLoadSession() {
       if (!sessionToken) {
         currentUser = null;
@@ -245,7 +269,7 @@
         currentUser = null;
       }
     }
-
+ 
     function renderApp() {
       verifyAndLoadSession();
       const app = document.getElementById('app');
@@ -254,13 +278,13 @@
         app.innerHTML = renderLoginScreen();
         return;
       }
-
+ 
       if (currentUser.role === 'mahasiswa' && currentTab === 'dmph_review') {
         currentTab = 'form';
       } else if (currentUser.role === 'dmph' && (currentTab !== 'dmph_review' && currentTab !== 'statistics' && currentTab !== 'archives')) {
         currentTab = 'dmph_review';
       }
-
+ 
       app.innerHTML = `
         <header class="bg-gradient-to-r from-mpq-900 via-mpq-800 to-emerald-950 text-white shadow-xl border-b-4 border-gold-500 sticky top-0 z-40 backdrop-blur-md">
           <div class="max-w-[95%] mx-auto px-4 py-3.5 flex justify-between items-center">
@@ -273,7 +297,7 @@
                 <p class="text-xs text-emerald-200 italic font-medium">Sistem Layanan Pengajuan Insentif & Subsidi</p>
               </div>
             </div>
-
+ 
             <div class="flex items-center space-x-4">
               <div class="hidden sm:flex flex-col text-right">
                 <span class="text-sm font-bold text-white">${currentUser.name}</span>
@@ -287,7 +311,7 @@
             </div>
           </div>
         </header>
-
+ 
         <div class="flex-1 flex flex-col md:flex-row w-full mx-auto">
           <aside class="w-full md:w-72 bg-white/80 backdrop-blur-md text-slate-700 flex-shrink-0 border-r border-slate-200/80 flex flex-col p-4 shadow-sm">
             <div class="space-y-4">
@@ -300,7 +324,7 @@
                   <p class="text-slate-100 font-bold mt-0.5">Role: <span class="text-gold-400">${currentUser.role.toUpperCase()}</span></p>
                 </div>
               </div>
-
+ 
               <div>
                 <p class="text-xs font-bold text-slate-400 uppercase tracking-wider px-2 mb-2">Menu</p>
                 <div class="space-y-1.5">
@@ -324,7 +348,7 @@
                       </div>
                     </button>
                   ` : ''}
-
+ 
                   ${currentUser.role === 'dmph' ? `
                     <button onclick="switchTab('dmph_review')" class="w-full text-left px-4 py-3 rounded-2xl text-xs font-bold transition flex items-center justify-between ${currentTab === 'dmph_review' ? 'bg-mpq-800 text-gold-400 shadow-md shadow-mpq-900/10' : 'hover:bg-slate-100 text-slate-600'}">
                       <div class="flex items-center space-x-3">
@@ -349,7 +373,7 @@
                 </div>
               </div>
             </div>
-
+ 
             <div class="mt-auto pt-6 px-2 text-xs text-slate-400 space-y-1 border-t border-slate-200/60 mt-6">
               <p class="font-bold text-slate-600">LASKAR</p>
               <p class="text-[11px] leading-relaxed text-slate-500">
@@ -357,21 +381,21 @@
               </p>
             </div>
           </aside>
-
+ 
           <main class="flex-1 p-4 sm:p-6 overflow-y-auto custom-scrollbar">
             ${renderMainContent()}
           </main>
         </div>
       `;
-
+ 
       if (currentUser && currentUser.role === 'dmph' && currentTab === 'dmph_review') {
         filterAdminTable();
       }
     }
-
+ 
     function renderLoginScreen() {
       return `
-        <div class="min-h-screen bg-gradient-to-br from-slate-900 via-mpq-950 to-emerald-950 flex items-center justify-center p-4">
+        <div class="login-bg flex-1 min-h-screen bg-gradient-to-br from-slate-900 via-mpq-950 to-emerald-950 flex items-center justify-center p-4">
           <div class="max-w-md w-full bg-white/95 backdrop-blur-xl rounded-3xl shadow-2xl overflow-hidden border border-emerald-500/20">
             <div class="bg-gradient-to-r from-mpq-900 to-mpq-800 p-8 text-center border-b-4 border-gold-500 relative">
               <div class="w-20 h-20 bg-white p-1 rounded-2xl shadow-lg mx-auto mb-3.5 flex items-center justify-center border-2 border-gold-400 overflow-hidden transform hover:scale-105 transition duration-300">
@@ -380,7 +404,7 @@
               <h2 class="text-2xl font-bold tracking-wide text-white">LASKAR</h2>
               <p class="text-emerald-200 text-xs mt-1.5 italic font-medium">Sistem Layanan Pengajuan Insentif & Subsidi</p>
             </div>
-
+ 
             <div class="p-8 space-y-5">
               <form onsubmit="handleLoginSubmit(event)" class="space-y-4.5">
                 <div>
@@ -393,7 +417,7 @@
                   </div>
                   <p class="text-[11px] text-slate-500 mt-1.5 pl-1" id="email-hint">Masukkan email Anda untuk melanjutkan.</p>
                 </div>
-
+ 
                 <div id="password-group">
                   <label class="block text-sm font-bold text-slate-700 mb-1.5">Kata Sandi</label>
                   <div class="relative">
@@ -403,7 +427,7 @@
                     <input type="password" id="login-password" required class="w-full pl-10 pr-4 py-2.5 text-sm bg-slate-50/50 border border-slate-200 rounded-2xl focus:ring-2 focus:ring-mpq-600 focus:bg-white outline-none transition shadow-inner" placeholder="••••••••">
                   </div>
                 </div>
-
+ 
                 <button type="submit" id="btn-login-submit" class="w-full py-3 bg-gradient-to-r from-mpq-800 to-mpq-900 hover:from-mpq-900 hover:to-emerald-950 text-white font-bold rounded-2xl text-sm transition shadow-lg shadow-mpq-900/30 flex items-center justify-center space-x-2 transform hover:-translate-y-0.5">
                   <i class="fa-solid fa-right-to-bracket text-xs"></i>
                   <span id="btn-login-text">Masuk Sesi</span>
@@ -414,14 +438,14 @@
         </div>
       `;
     }
-
+ 
     function handleEmailInput(val) {
       const email = val.trim().toLowerCase();
       const pwdGroup = document.getElementById('password-group');
       const pwdInput = document.getElementById('login-password');
       const btnText = document.getElementById('btn-login-text');
       const hint = document.getElementById('email-hint');
-
+ 
       if (email.endsWith('@student.ums.ac.id')) {
         pwdGroup.style.display = 'none';
         pwdInput.removeAttribute('required');
@@ -433,7 +457,7 @@
         hint.innerText = 'Email umum wajib menggunakan kata sandi.';
       }
     }
-
+ 
     function renderMainContent() {
       if (currentUser.role === 'mahasiswa') {
         if (currentTab === 'form') return renderFormSubmission();
@@ -446,7 +470,7 @@
       }
       return `<div class="p-4 text-red-600">Akses Tidak Diberikan</div>`;
     }
-
+ 
     function renderFormSubmission() {
       return `
         <div class="max-w-4xl mx-auto space-y-6">
@@ -461,7 +485,7 @@
               <i class="fa-solid fa-clock-rotate-left"></i> Lihat Riwayat Saya
             </button>
           </div>
-
+ 
           <form onsubmit="handleFormSubmit(event)" class="bg-white rounded-3xl shadow-sm border border-slate-200/80 divide-y divide-slate-100 overflow-hidden">
             <div class="p-6 space-y-4">
               <h3 class="text-sm font-bold text-mpq-800 uppercase tracking-wide flex items-center gap-2.5 border-b border-slate-100 pb-3">
@@ -478,12 +502,12 @@
                 </div>
               </div>
             </div>
-
+ 
             <div class="p-6 space-y-4">
               <h3 class="text-sm font-bold text-mpq-800 uppercase tracking-wide flex items-center gap-2.5 border-b border-slate-100 pb-3">
                 <span class="w-7 h-7 rounded-xl bg-emerald-100 text-mpq-900 flex items-center justify-center text-xs font-bold">2</span> Detail Perlombaan & Kategori
               </h3>
-
+ 
               <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div class="sm:col-span-2 bg-emerald-50/70 p-4 rounded-2xl border border-emerald-200/60">
                   <label class="block text-xs font-bold text-mpq-900 mb-1.5 uppercase">Jenis Ajuan <span class="text-red-600">*</span></label>
@@ -495,22 +519,22 @@
                     <option value="Non-Juara">Non-Juara (Peserta Lomba)</option>
                   </select>
                 </div>
-
+ 
                 <div id="nominal-detail-container" class="sm:col-span-2 hidden bg-amber-50/70 p-4 rounded-2xl border border-amber-200/60">
                   <label id="nominal-detail-label" class="block text-xs font-bold text-amber-900 mb-1.5 uppercase">Nominal <span class="text-red-600">*</span></label>
                   <input type="text" id="nominalDetailInput" oninput="formatRupiahInput(this)" class="w-full px-3.5 py-2 text-sm border border-amber-300 rounded-xl outline-none bg-white font-bold text-slate-800 shadow-sm" placeholder="Contoh: 150.000">
                 </div>
-
+ 
                 <div class="sm:col-span-2">
                   <label class="block text-xs font-bold text-slate-700 mb-1">Nama Event Lomba <span class="text-red-600">*</span></label>
                   <input type="text" id="namaEvent" required class="w-full px-3.5 py-2 text-sm border border-slate-300 rounded-xl outline-none focus:border-mpq-700 shadow-sm" placeholder="Contoh: Qur'anic Fest 2026">
                 </div>
-
+ 
                 <div>
                   <label class="block text-xs font-bold text-slate-700 mb-1">Nama Cabang Lomba <span class="text-red-600">*</span></label>
                   <input type="text" id="namaCabang" required class="w-full px-3.5 py-2 text-sm border border-slate-300 rounded-xl outline-none shadow-sm" placeholder="Contoh: MHQ 10 Juz">
                 </div>
-
+ 
                 <div>
                   <label class="block text-xs font-bold text-slate-700 mb-1">Level Kompetisi <span class="text-red-600">*</span></label>
                   <select id="level" required class="w-full px-3.5 py-2 text-sm border border-slate-300 rounded-xl outline-none bg-white shadow-sm">
@@ -520,7 +544,7 @@
                     <option value="Internasional">Internasional</option>
                   </select>
                 </div>
-
+ 
                 <div>
                   <label class="block text-xs font-bold text-slate-700 mb-1">Jenis Kompetisi <span class="text-red-600">*</span></label>
                   <select id="jenisKompetisi" onchange="toggleTeamFields(this.value)" required class="w-full px-3.5 py-2 text-sm border border-slate-300 rounded-xl outline-none bg-white shadow-sm">
@@ -528,7 +552,7 @@
                     <option value="Tim">Tim</option>
                   </select>
                 </div>
-
+ 
                 <div id="juara-section">
                   <label class="block text-xs font-bold text-slate-700 mb-1">Capaian / Hasil Lomba <span class="text-red-600">*</span></label>
                   <select id="juara" required class="w-full px-3.5 py-2 text-sm border border-slate-300 rounded-xl outline-none bg-white shadow-sm">
@@ -539,7 +563,7 @@
                   </select>
                 </div>
               </div>
-
+ 
               <div id="team-section" class="hidden bg-slate-50 p-4 rounded-2xl border border-slate-200 space-y-3 mt-3">
                 <p class="text-xs font-bold text-slate-700 uppercase">Detail Tim</p>
                 <div>
@@ -548,12 +572,12 @@
                 </div>
               </div>
             </div>
-
+ 
             <div id="rekening-section" class="p-6 space-y-4">
               <h3 class="text-sm font-bold text-mpq-800 uppercase tracking-wide flex items-center gap-2.5 border-b border-slate-100 pb-3">
                 <span class="w-7 h-7 rounded-xl bg-emerald-100 text-mpq-900 flex items-center justify-center text-xs font-bold">3</span> Rekening / E-Wallet Pencairan
               </h3>
-
+ 
               <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 bg-slate-50/60 p-5 rounded-2xl border border-slate-200/60">
                 <div>
                   <label class="block text-xs font-bold text-slate-700 mb-1">Pilihan Bank / E-Wallet <span class="text-red-600">*</span></label>
@@ -563,7 +587,7 @@
                     <option value="BSI">Bank Syariah Indonesia (BSI)</option>
                   </select>
                 </div>
-
+ 
                 <div>
                   <label class="block text-xs font-bold text-slate-700 mb-1">Nomor Rekening / HP (a.n Pemohon) <span class="text-red-600">*</span></label>
                   <input type="text" id="nomorRekening" oninput="this.value = this.value.replace(/[^0-9]/g, '')" class="w-full px-3.5 py-2 text-sm border border-slate-300 rounded-xl outline-none shadow-sm" placeholder="Ex: 1234567 (wati)">
@@ -571,12 +595,12 @@
                 </div>
               </div>
             </div>
-
+ 
             <div class="p-6 space-y-4">
               <h3 class="text-sm font-bold text-mpq-800 uppercase tracking-wide flex items-center gap-2.5 border-b border-slate-100 pb-3">
                 <span class="w-7 h-7 rounded-xl bg-emerald-100 text-mpq-900 flex items-center justify-center text-xs font-bold" id="berkas-step-num">4</span> Upload Berkas Bukti Kejuaraan / Keikutsertaan
               </h3>
-
+ 
               <div class="border-2 border-dashed border-emerald-300 rounded-2xl p-8 text-center hover:bg-emerald-50/40 transition relative bg-slate-50/40">
                 <input type="file" id="sertifikatFile" accept=".png,.jpg,.jpeg" required onchange="handleFileSelect(event)" class="absolute inset-0 opacity-0 cursor-pointer">
                 <div class="w-14 h-14 rounded-2xl bg-emerald-100 text-mpq-800 flex items-center justify-center text-2xl mx-auto mb-3 shadow-inner">
@@ -586,7 +610,7 @@
                 <p class="text-xs text-slate-400 mt-1">Hanya format Gambar: JPG, JPEG, atau PNG</p>
               </div>
             </div>
-
+ 
             <div class="p-6 bg-slate-50/80 rounded-b-3xl flex justify-end gap-3 border-t border-slate-100">
               <button type="button" onclick="switchTab('history')" class="px-5 py-2.5 bg-slate-200/80 hover:bg-slate-300 text-slate-700 rounded-xl text-xs font-bold transition">
                 Batal
@@ -599,7 +623,7 @@
         </div>
       `;
     }
-
+ 
     function handleJenisAjuanChange(value) {
       const rekeningSection = document.getElementById('rekening-section');
       const rekProvider = document.getElementById('rekeningProvider');
@@ -607,11 +631,11 @@
       const berkasNum = document.getElementById('berkas-step-num');
       const juaraSection = document.getElementById('juara-section');
       const juaraSelect = document.getElementById('juara');
-
+ 
       const nominalContainer = document.getElementById('nominal-detail-container');
       const nominalLabel = document.getElementById('nominal-detail-label');
       const nominalInput = document.getElementById('nominalDetailInput');
-
+ 
       if (value === 'Insentif') {
         nominalContainer.classList.remove('hidden');
         nominalLabel.innerHTML = `HTM Lomba <span class="text-red-600">*</span>`;
@@ -632,7 +656,7 @@
         nominalInput.value = '';
         nominalInput.removeAttribute('required');
       }
-
+ 
       if (value === 'Subsidi' || value === 'Transportasi' || value === 'Non-Juara' || value === 'Apresiasi/Non-Juara') {
         if (juaraSection) juaraSection.classList.add('hidden');
         if (juaraSelect) juaraSelect.removeAttribute('required');
@@ -640,7 +664,7 @@
         if (juaraSection) juaraSection.classList.remove('hidden');
         if (juaraSelect) juaraSelect.setAttribute('required', 'true');
       }
-
+ 
       if (value === 'Non-Juara' || value === 'Apresiasi/Non-Juara') {
         if (rekeningSection) rekeningSection.classList.add('hidden');
         if (rekProvider) rekProvider.removeAttribute('required');
@@ -653,10 +677,10 @@
         if (berkasNum) berkasNum.innerText = '4';
       }
     }
-
+ 
     function renderHistoryView() {
       const mySubmissions = submissions.filter(s => s.userEmail.toLowerCase() === currentUser.email.toLowerCase());
-
+ 
       return `
         <div class="max-w-6xl mx-auto space-y-6">
           <div class="bg-white p-6 rounded-3xl shadow-sm border border-slate-200/80 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
@@ -670,7 +694,7 @@
               <i class="fa-solid fa-plus"></i> Buat Ajuan Baru
             </button>
           </div>
-
+ 
           <div class="bg-white rounded-3xl shadow-sm border border-slate-200/80 overflow-hidden">
             <div class="overflow-x-auto">
               <table class="w-full text-left border-collapse">
@@ -766,7 +790,7 @@
         </div>
       `;
     }
-
+ 
     // PANEL STATISTIK MAHASISWA (TANPA DROPDOWN TAHUN REDUNDAN, MURNI LIVE REPORT TAHUN BERJALAN)
     function renderMahasiswaStatisticsView() {
       const mySubs = submissions.filter(s => s.userEmail.toLowerCase() === currentUser.email.toLowerCase());
@@ -783,20 +807,20 @@
         const ajuan = (s.jenisAjuan || '').trim().toLowerCase();
         return j.includes('non-juara') || ajuan === 'non-juara' || ajuan === 'apresiasi/non-juara';
       }).length;
-
+ 
       const danaCair = mySubs.filter(s => s.statusDana === 'Dana Dicairkan').length;
       const daparProses = mySubs.filter(s => s.statusDana === 'Disetujui').length;
       const belumProses = mySubs.filter(s => s.statusDana === 'Belum Diproses').length;
-
+ 
       // Dataset global live report tahun berjalan
       const currentYearStr = String(new Date().getFullYear());
       const globalDataSet = submissions.filter(s => {
         const dateStr = s.createdAt || currentYearStr;
         return dateStr.includes(currentYearStr);
       });
-
+ 
       let histogramItems = [];
-
+ 
       if (mahasiswaStatCategory === 'capaian') {
         const c1 = globalDataSet.filter(s => (s.juara || '').trim().toLowerCase() === 'juara 1').length;
         const c2 = globalDataSet.filter(s => (s.juara || '').trim().toLowerCase() === 'juara 2').length;
@@ -809,7 +833,7 @@
           const ajuan = (s.jenisAjuan || '').trim().toLowerCase();
           return j.includes('non-juara') || ajuan === 'non-juara' || ajuan === 'apresiasi/non-juara';
         }).length;
-
+ 
         histogramItems = [
           { label: 'Juara 1', count: c1, color: 'bg-gradient-to-t from-amber-600 to-amber-400', badge: 'bg-amber-100 text-amber-900 border-amber-300' },
           { label: 'Juara 2', count: c2, color: 'bg-gradient-to-t from-slate-600 to-slate-400', badge: 'bg-slate-100 text-slate-800 border-slate-300' },
@@ -821,7 +845,7 @@
         const j2 = globalDataSet.filter(s => (s.jenisAjuan || '').trim() === 'Subsidi').length;
         const j3 = globalDataSet.filter(s => (s.jenisAjuan || '').trim() === 'Transportasi').length;
         const j4 = globalDataSet.filter(s => (s.jenisAjuan || '').trim() === 'Non-Juara').length;
-
+ 
         histogramItems = [
           { label: 'Insentif', count: j1, color: 'bg-gradient-to-t from-emerald-800 to-emerald-500', badge: 'bg-emerald-100 text-emerald-900 border-emerald-300' },
           { label: 'Subsidi', count: j2, color: 'bg-gradient-to-t from-blue-800 to-blue-500', badge: 'bg-blue-100 text-blue-900 border-blue-300' },
@@ -832,16 +856,16 @@
         const l1 = globalDataSet.filter(s => (s.level || '').trim() === 'Provinsi').length;
         const l2 = globalDataSet.filter(s => (s.level || '').trim() === 'Nasional').length;
         const l3 = globalDataSet.filter(s => (s.level || '').trim() === 'Internasional').length;
-
+ 
         histogramItems = [
           { label: 'Provinsi', count: l1, color: 'bg-gradient-to-t from-cyan-700 to-cyan-400', badge: 'bg-cyan-100 text-cyan-900 border-cyan-300' },
           { label: 'Nasional', count: l2, color: 'bg-gradient-to-t from-mpq-900 to-mpq-600', badge: 'bg-emerald-100 text-emerald-900 border-emerald-300' },
           { label: 'Internasional', count: l3, color: 'bg-gradient-to-t from-gold-600 to-gold-400', badge: 'bg-amber-100 text-amber-900 border-amber-300' }
         ];
       }
-
+ 
       const gMaxCount = Math.max(...histogramItems.map(i => i.count), 1);
-
+ 
       return `
         <div class="max-w-5xl mx-auto space-y-6">
           <div class="bg-white p-6 rounded-3xl shadow-sm border border-slate-200/80 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
@@ -855,7 +879,7 @@
               <i class="fa-solid fa-plus"></i> Buat Ajuan Baru
             </button>
           </div>
-
+ 
           <div class="grid grid-cols-1 sm:grid-cols-4 gap-4">
             <div class="bg-white p-5 rounded-3xl border border-slate-200/80 shadow-sm flex items-center space-x-4">
               <div class="w-12 h-12 rounded-2xl bg-emerald-100 text-mpq-800 flex items-center justify-center text-xl font-bold shadow-inner"><i class="fa-solid fa-file-invoice"></i></div>
@@ -886,7 +910,7 @@
               </div>
             </div>
           </div>
-
+ 
           <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
             <div class="bg-white p-6 rounded-3xl border border-slate-200/80 shadow-sm space-y-4">
               <h3 class="font-bold text-slate-800 text-sm uppercase tracking-wider flex items-center gap-2 border-b border-slate-100 pb-3">
@@ -911,7 +935,7 @@
                 </div>
               </div>
             </div>
-
+ 
             <div class="bg-white p-6 rounded-3xl border border-slate-200/80 shadow-sm space-y-4">
               <h3 class="font-bold text-slate-800 text-sm uppercase tracking-wider flex items-center gap-2 border-b border-slate-100 pb-3">
                 <i class="fa-solid fa-circle-check text-mpq-800"></i> Status Dana
@@ -932,7 +956,7 @@
               </div>
             </div>
           </div>
-
+ 
           <!-- HISTOGRAM GLOBAL LASKAR (LIVE REPORT TAHUN BERJALAN TANPA DROPDOWN TAHUN) -->
           <div class="bg-white p-6 rounded-3xl border border-slate-200/80 shadow-sm space-y-5">
             <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 border-b border-slate-100 pb-3">
@@ -943,7 +967,7 @@
                 <i class="fa-solid fa-calendar-days"></i> Tahun Berjalan (${currentYearStr})
               </span>
             </div>
-
+ 
             <!-- Tombol Filter Kategori Histogram Mahasiswa -->
             <div class="bg-slate-50 p-3 rounded-2xl border border-slate-200/80 flex flex-wrap gap-2 items-center justify-between">
               <span class="text-xs font-bold text-slate-600 uppercase pl-1"><i class="fa-solid fa-filter text-mpq-700"></i>Kategori:</span>
@@ -965,7 +989,7 @@
                 `;
               }).join('')}
             </div>
-
+ 
             <div class="flex justify-around gap-2 text-center">
               ${histogramItems.map(item => `
                 <div class="flex-1 flex flex-col items-center">
@@ -979,11 +1003,11 @@
         </div>
       `;
     }
-
+ 
     function renderDmphHistogramView() {
       const dataSet = submissions;
       let histogramItems = [];
-
+ 
       if (currentStatCategory === 'capaian') {
         const c1 = dataSet.filter(s => (s.juara || '').trim().toLowerCase() === 'juara 1').length;
         const c2 = dataSet.filter(s => (s.juara || '').trim().toLowerCase() === 'juara 2').length;
@@ -996,7 +1020,7 @@
           const ajuan = (s.jenisAjuan || '').trim().toLowerCase();
           return j.includes('non-juara') || ajuan === 'non-juara' || ajuan === 'apresiasi/non-juara';
         }).length;
-
+ 
         histogramItems = [
           { label: 'Juara 1', count: c1, color: 'bg-gradient-to-t from-amber-600 to-amber-400', badge: 'bg-amber-100 text-amber-900 border-amber-300' },
           { label: 'Juara 2', count: c2, color: 'bg-gradient-to-t from-slate-600 to-slate-400', badge: 'bg-slate-100 text-slate-800 border-slate-300' },
@@ -1024,9 +1048,9 @@
           { label: 'Internasional', count: l3, color: 'bg-gradient-to-t from-gold-600 to-gold-400', badge: 'bg-amber-100 text-amber-900 border-amber-300' }
         ];
       }
-
+ 
       const maxCount = Math.max(...histogramItems.map(i => i.count), 1);
-
+ 
       return `
         <div class="max-w-6xl mx-auto space-y-6">
           <div class="bg-white p-6 rounded-3xl shadow-sm border border-slate-200/80 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
@@ -1039,7 +1063,7 @@
               <i class="fa-solid fa-list-check"></i> Kembali ke Tabel Review
             </button>
           </div>
-
+ 
           <div class="bg-white p-4 rounded-3xl shadow-sm border border-slate-200/80 flex flex-wrap gap-3 items-center justify-between">
             <span class="text-xs font-bold text-slate-600 uppercase pl-2"><i class="fa-solid fa-filter text-mpq-700"></i> Kategori:</span>
             <div class="flex flex-wrap gap-2">
@@ -1048,7 +1072,7 @@
               <button onclick="setStatCategory('level')" class="px-4 py-2 rounded-xl text-xs font-bold transition ${currentStatCategory === 'level' ? 'bg-mpq-800 text-gold-400 shadow-md' : 'bg-slate-100 hover:bg-slate-200 text-slate-700'}">Level Kompetisi</button>
             </div>
           </div>
-
+ 
           <div class="bg-white p-8 rounded-3xl border border-slate-200/80 shadow-sm space-y-6">
             <div class="h-64 flex items-end justify-around gap-4 pt-8 pb-4 border-b border-slate-200">
               ${histogramItems.map(item => {
@@ -1068,22 +1092,22 @@
         </div>
       `;
     }
-
+ 
     function setStatCategory(cat) {
       currentStatCategory = cat;
       renderApp();
     }
-
+ 
     function setMahasiswaStatCategory(cat) {
       mahasiswaStatCategory = cat;
       renderApp();
     }
-
+ 
     function setArchiveStatCategory(cat) {
       archiveStatCategory = cat;
       renderApp();
     }
-
+ 
     // PANEL UTAMA DMPH
     function renderDmphAdminView() {
       return `
@@ -1100,7 +1124,7 @@
               <span>Total Pengajuan: ${submissions.length}</span>
             </div>
           </div>
-
+ 
           <div class="bg-white p-5 rounded-3xl shadow-sm border border-slate-200/80 flex flex-col lg:flex-row items-end justify-between gap-4">
             <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 flex-1 w-full">
               <div>
@@ -1127,7 +1151,7 @@
                 </select>
               </div>
             </div>
-
+ 
             <div class="flex items-center gap-2 pt-2 lg:pt-0 border-t lg:border-t-0 border-slate-100 w-full lg:w-auto justify-end flex-shrink-0">
               <button onclick="openArchiveModal()" class="h-9 px-3.5 bg-mpq-800 hover:bg-mpq-900 text-gold-400 font-bold text-xs rounded-xl transition flex items-center gap-2 shadow-sm" title="Arsipkan Seluruh Data Aktif & Histogram Ke Periode Saat Ini">
                 <i class="fa-solid fa-arrow-down text-sm"></i>
@@ -1139,7 +1163,7 @@
               </button>
             </div>
           </div>
-
+ 
           <div class="bg-white rounded-3xl shadow-sm border border-slate-200/80 overflow-hidden">
             <div class="overflow-x-auto">
               <table class="w-full text-left border-collapse" id="admin-table">
@@ -1174,21 +1198,21 @@
                         <p class="font-bold text-xs text-mpq-800 mt-1">${sub.namaEvent}</p>
                         <p class="text-[10px] text-slate-400 mt-0.5">${sub.createdAt}</p>
                       </td>
-
+ 
                       <td class="py-4 px-4">
                         <span class="inline-block px-2.5 py-1 rounded-xl text-[11px] font-bold bg-emerald-100 text-emerald-900 border border-emerald-200">
                           ${sub.jenisAjuan || 'Insentif'}
                         </span>
                       </td>
-
+ 
                       <td class="py-4 px-4 font-bold text-emerald-800">
                         ${sub.nominalDetail ? `Rp ${sub.nominalDetail}` : '<span class="text-slate-400 font-normal italic">-</span>'}
                       </td>
-
+ 
                       <td class="py-4 px-4">
                         <span class="font-bold text-slate-800">${sub.namaCabang || '-'}</span>
                       </td>
-
+ 
                       <td class="py-4 px-4">
                         <span class="inline-block px-2.5 py-1 rounded-lg text-[10px] font-bold ${(sub.jenisKompetisi === 'Tim' || sub.jenisKompetisi === 'Kelompok/Tim' || sub.jenisKompetisi === 'Kelompok') ? 'bg-purple-100 text-purple-900 border border-purple-200' : 'bg-blue-100 text-blue-900 border border-blue-200'}">
                           ${sub.jenisKompetisi || 'Individu'}
@@ -1200,27 +1224,27 @@
                           </div>
                         ` : ''}
                       </td>
-
+ 
                       <td class="py-4 px-4">
                         <span class="inline-block px-2.5 py-1 rounded-xl text-[11px] font-bold bg-amber-100 text-amber-900 border border-emerald-200 mb-1">
                           ${sub.juara}
                         </span>
                         <p class="text-[10px] text-slate-500 font-bold"><i class="fa-solid fa-globe"></i> Level: ${sub.level}</p>
                       </td>
-
+ 
                       <td class="py-4 px-4">
                         ${sub.rekeningProvider ? `
                           <span class="font-bold text-slate-900">${sub.rekeningProvider}</span>
                           <p class="text-xs font-serif text-slate-500 mt-0.5">${sub.nomorRekening}</p>
                         ` : `<span class="text-slate-400 font-medium italic">Peserta</span>`}
                       </td>
-
+ 
                       <td class="py-4 px-4">
                         <button onclick="viewFile('${sub.sertifikatName}', '${sub.fileUrl || ''}', 'Sertifikat / Bukti Keikutsertaan')" class="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-200 rounded-xl text-xs font-bold flex items-center gap-1.5 transition shadow-sm">
                           <i class="fa-solid fa-file-image text-emerald-600"></i> Cek Berkas
                         </button>
                       </td>
-
+ 
                       <td class="py-4 px-4 space-y-2.5 min-w-[170px]">
                         <div id="badge-dana-container-${sub.docId}">
                           ${renderBadgeDana(sub.statusDana, sub.jenisAjuan)}
@@ -1259,7 +1283,7 @@
                           </div>
                         ` : ''}
                       </td>
-
+ 
                       <td class="py-4 px-4 text-center">
                         <button onclick="deleteSubmission('${sub.docId}')" title="Hapus Pengajuan" class="w-9 h-9 bg-rose-50 hover:bg-rose-600 text-rose-600 hover:text-white rounded-xl transition flex items-center justify-center border border-rose-200 mx-auto shadow-sm">
                           <i class="fa-solid fa-trash-can text-sm"></i>
@@ -1275,7 +1299,7 @@
         </div>
       `;
     }
-
+ 
     // MENU ARSIP PERIODE (DILENGKAPI HISTOGRAM INTERAKTIF DENGAN FILTER DI DALAMNYA)
     function renderDmphArchivesView() {
       if (selectedArchiveYear) {
@@ -1295,7 +1319,7 @@
             const ajuan = (s.jenisAjuan || '').trim().toLowerCase();
             return j.includes('non-juara') || ajuan === 'non-juara' || ajuan === 'apresiasi/non-juara';
           }).length;
-
+ 
           archiveHistogramItems = [
             { label: 'Juara 1', count: c1, color: 'bg-gradient-to-t from-amber-600 to-amber-400', badge: 'bg-amber-100 text-amber-900 border-amber-300' },
             { label: 'Juara 2', count: c2, color: 'bg-gradient-to-t from-slate-600 to-slate-400', badge: 'bg-slate-100 text-slate-800 border-slate-300' },
@@ -1307,7 +1331,7 @@
           const j2 = filteredArchivedList.filter(s => (s.jenisAjuan || '').trim() === 'Subsidi').length;
           const j3 = filteredArchivedList.filter(s => (s.jenisAjuan || '').trim() === 'Transportasi').length;
           const j4 = filteredArchivedList.filter(s => (s.jenisAjuan || '').trim() === 'Non-Juara').length;
-
+ 
           archiveHistogramItems = [
             { label: 'Insentif', count: j1, color: 'bg-gradient-to-t from-emerald-800 to-emerald-500', badge: 'bg-emerald-100 text-emerald-900 border-emerald-300' },
             { label: 'Subsidi', count: j2, color: 'bg-gradient-to-t from-blue-800 to-blue-500', badge: 'bg-blue-100 text-blue-900 border-blue-300' },
@@ -1318,16 +1342,16 @@
           const l1 = filteredArchivedList.filter(s => (s.level || '').trim() === 'Provinsi').length;
           const l2 = filteredArchivedList.filter(s => (s.level || '').trim() === 'Nasional').length;
           const l3 = filteredArchivedList.filter(s => (s.level || '').trim() === 'Internasional').length;
-
+ 
           archiveHistogramItems = [
             { label: 'Provinsi', count: l1, color: 'bg-gradient-to-t from-cyan-700 to-cyan-400', badge: 'bg-cyan-100 text-cyan-900 border-cyan-300' },
             { label: 'Nasional', count: l2, color: 'bg-gradient-to-t from-mpq-900 to-mpq-600', badge: 'bg-emerald-100 text-emerald-900 border-emerald-300' },
             { label: 'Internasional', count: l3, color: 'bg-gradient-to-t from-gold-600 to-gold-400', badge: 'bg-amber-100 text-amber-900 border-amber-300' }
           ];
         }
-
+ 
         const arcMaxCount = Math.max(...archiveHistogramItems.map(i => i.count), 1);
-
+ 
         return `
           <div class="w-full space-y-6">
             <div class="bg-white p-6 rounded-3xl shadow-sm border border-slate-200/80 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
@@ -1340,7 +1364,7 @@
                 <i class="fa-solid fa-arrow-left"></i> Kembali ke Daftar Periode
               </button>
             </div>
-
+ 
             <!-- HISTOGRAM ARSIP DENGAN PILIHAN FILTER LENGKAP -->
             <div class="bg-white p-6 rounded-3xl border border-slate-200/80 shadow-sm space-y-5">
               <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 border-b border-slate-100 pb-3">
@@ -1351,7 +1375,7 @@
                   Total Berkas: ${filteredArchivedList.length}
                 </span>
               </div>
-
+ 
               <!-- Tombol Filter Kategori Histogram Arsip -->
               <div class="bg-slate-50 p-3 rounded-2xl border border-slate-200/80 flex flex-wrap gap-2 items-center justify-between">
                 <span class="text-xs font-bold text-slate-600 uppercase pl-1"><i class="fa-solid fa-filter text-mpq-700"></i> Filter Kategori:</span>
@@ -1361,7 +1385,7 @@
                   <button onclick="setArchiveStatCategory('level')" class="px-3.5 py-1.5 rounded-xl text-xs font-bold transition ${archiveStatCategory === 'level' ? 'bg-mpq-800 text-gold-400 shadow-md' : 'bg-white hover:bg-slate-100 text-slate-700 border border-slate-200'}">Level Kompetisi</button>
                 </div>
               </div>
-
+ 
               <div class="h-56 flex items-end justify-around gap-4 pt-6 pb-2 border-b border-slate-200">
                 ${archiveHistogramItems.map(item => {
                   const heightPercent = arcMaxCount > 0 ? (item.count / arcMaxCount) * 100 : 0;
@@ -1373,7 +1397,7 @@
                   `;
                 }).join('')}
               </div>
-
+ 
               <div class="flex justify-around gap-2 text-center">
                 ${archiveHistogramItems.map(item => `
                   <div class="flex-1 flex flex-col items-center">
@@ -1384,7 +1408,7 @@
                 `).join('')}
               </div>
             </div>
-
+ 
             <!-- TABEL DATA ARSIP -->
             <div class="bg-white rounded-3xl shadow-sm border border-slate-200/80 overflow-hidden">
               <div class="p-5 border-b border-slate-100 bg-slate-50/50">
@@ -1459,10 +1483,10 @@
           </div>
         `;
       }
-
+ 
       const uniquePeriods = [...new Set(archivedSubmissions.map(s => s.archivePeriod || '2026'))];
       if (uniquePeriods.length === 0) uniquePeriods.push('2026');
-
+ 
       return `
         <div class="w-full space-y-6">
           <div class="bg-white p-6 rounded-3xl shadow-sm border border-slate-200/80 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
@@ -1475,7 +1499,7 @@
               <i class="fa-solid fa-list-check"></i> Kembali ke Review
             </button>
           </div>
-
+ 
           <div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 lg:grid-cols-6 gap-4">
             ${uniquePeriods.map(period => {
               const count = archivedSubmissions.filter(s => (s.archivePeriod || '2026') === period).length;
@@ -1496,7 +1520,7 @@
         </div>
       `;
     }
-
+ 
     function renderBadgeDana(status, jenisAjuan = '') {
       const j = (jenisAjuan || '').trim();
       if (j === 'Non-Juara' || j === 'Apresiasi/Non-Juara') {
@@ -1509,17 +1533,17 @@
       }
       return `<span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl text-[11px] font-bold bg-slate-100 text-slate-600 border border-slate-200"><i class="fa-solid fa-clock text-slate-400"></i> Belum Diproses</span>`;
     }
-
+ 
     function handleLoginSubmit(e) {
       e.preventDefault();
       const emailInput = document.getElementById('login-email').value.trim().toLowerCase();
       const passInput = document.getElementById('login-password') ? document.getElementById('login-password').value.trim() : '';
-
+ 
       if (!emailInput) {
         showToast('Login Gagal', 'Email wajib diisi!', 'error');
         return;
       }
-
+ 
       if (emailInput.endsWith('@student.ums.ac.id')) {
         const nimExtract = emailInput.split('@')[0].toUpperCase();
         let account = ACCOUNTS.find(a => a.email.toLowerCase() === emailInput);
@@ -1527,7 +1551,7 @@
           account = { email: emailInput, pass: '', name: `MAHASISWA (${nimExtract})`, nim: nimExtract, role: 'mahasiswa' };
           ACCOUNTS.push(account);
         }
-
+ 
         sessionToken = createEncryptedToken(account);
         localStorage.setItem('LASKAR_SESSION_TOKEN', sessionToken);
         currentUser = account;
@@ -1536,12 +1560,12 @@
         renderApp();
         return;
       }
-
+ 
       if (!passInput) {
         showToast('Login Gagal', 'Kata sandi wajib diisi untuk email ini!', 'error');
         return;
       }
-
+ 
       let account = ACCOUNTS.find(a => a.email.toLowerCase() === emailInput);
       if (account && account.pass === passInput) {
         sessionToken = createEncryptedToken(account);
@@ -1554,7 +1578,7 @@
         showToast('Login Gagal', 'Email atau kata sandi tidak sesuai!', 'error');
       }
     }
-
+ 
     function handleLogout() {
       sessionToken = null;
       currentUser = null;
@@ -1562,14 +1586,14 @@
       showToast('Logout Selesai', 'Anda telah keluar dari sesi LASKAR.', 'info');
       renderApp();
     }
-
+ 
     function switchTab(tab) {
       if (currentUser.role === 'mahasiswa' && (tab === 'dmph_review' || tab === 'archives')) return;
       if (tab === 'archives') selectedArchiveYear = null; 
       currentTab = tab;
       renderApp();
     }
-
+ 
     function toggleTeamFields(value) {
       const section = document.getElementById('team-section');
       if (value === 'Tim' || value === 'Kelompok' || value === 'Kelompok/Tim') {
@@ -1578,7 +1602,7 @@
         section.classList.add('hidden');
       }
     }
-
+ 
     function handleFileSelect(e) {
       const files = e.target.files;
       if (files.length > 0) {
@@ -1591,7 +1615,7 @@
           document.getElementById('file-label').innerHTML = `Klik atau seret foto sertifikat / bukti di sini`;
           return;
         }
-
+ 
         selectedFileName = file.name;
         const reader = new FileReader();
         reader.onload = function(evt) {
@@ -1601,7 +1625,7 @@
             let width = img.width;
             let height = img.height;
             const maxDim = 1000;
-
+ 
             if (width > height && width > maxDim) {
               height *= maxDim / width;
               width = maxDim;
@@ -1609,12 +1633,12 @@
               width *= maxDim / height;
               height = maxDim;
             }
-
+ 
             canvas.width = width;
             canvas.height = height;
             const ctx = canvas.getContext('2d');
             ctx.drawImage(img, 0, 0, width, height);
-
+ 
             selectedFileUrl = canvas.toDataURL('image/jpeg', 0.7);
             showToast('Foto Dioptimalkan', 'Ukuran foto berhasil dikompresi agar cepat disimpan.', 'success');
           };
@@ -1624,16 +1648,16 @@
         document.getElementById('file-label').innerHTML = `<span class="text-mpq-800 font-bold"><i class="fa-solid fa-file-image"></i> Terpilih: ${selectedFileName}</span>`;
       }
     }
-
+ 
     function uploadBuktiTransfer(docId, e) {
       const files = e.target.files;
       if (files.length > 0) {
         const file = files[0];
         const sub = submissions.find(s => s.docId === docId);
         if (!sub) return;
-
+ 
         showToast('Memproses', 'Mengkompresi dan mengunggah bukti transfer...', 'info');
-
+ 
         const reader = new FileReader();
         reader.onload = function(evt) {
           const img = new Image();
@@ -1642,7 +1666,7 @@
             let width = img.width;
             let height = img.height;
             const maxDim = 900;
-
+ 
             if (width > height && width > maxDim) {
               height *= maxDim / width;
               width = maxDim;
@@ -1650,14 +1674,14 @@
               width *= maxDim / height;
               height = maxDim;
             }
-
+ 
             canvas.width = width;
             canvas.height = height;
             const ctx = canvas.getContext('2d');
             ctx.drawImage(img, 0, 0, width, height);
-
+ 
             const compressedBase64 = canvas.toDataURL('image/jpeg', 0.7);
-
+ 
             db.collection("submissions").doc(sub.docId).update({ 
               buktiTransferUrl: compressedBase64,
               statusDana: 'Dana Dicairkan'
@@ -1673,11 +1697,11 @@
         reader.readAsDataURL(file);
       }
     }
-
+ 
     function deleteBuktiTransfer(docId) {
       const sub = submissions.find(s => s.docId === docId);
       if (!sub) return;
-
+ 
       if (confirm('Apakah Anda yakin ingin menghapus foto bukti transfer ini? Status dana akan dikembalikan ke "Disetujui".')) {
         db.collection("submissions").doc(docId).update({
           buktiTransferUrl: '',
@@ -1690,34 +1714,34 @@
         });
       }
     }
-
+ 
     function handleFormSubmit(e) {
       e.preventDefault();
       if (!selectedFileUrl) {
         showToast('Peringatan', 'Silakan pilih foto sertifikat/bukti terlebih dahulu.', 'error');
         return;
       }
-
+ 
       const namaManual = document.getElementById('formNamaMahasiswa').value.trim();
       if (namaManual) currentUser.name = namaManual;
-
+ 
       const jenis = document.getElementById('jenisAjuan').value;
       const isNonRek = (jenis === 'Non-Juara' || jenis === 'Apresiasi/Non-Juara');
       const nominalVal = document.getElementById('nominalDetailInput') ? document.getElementById('nominalDetailInput').value : '';
-
+ 
       const submitBtn = document.getElementById('btn-submit-form');
       if(submitBtn) {
         submitBtn.disabled = true;
         submitBtn.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> Menyimpan Data...`;
       }
-
+ 
       const now = new Date();
       const formattedDate = now.getFullYear() + '-' +
         String(now.getMonth() + 1).padStart(2, '0') + '-' +
         String(now.getDate()).padStart(2, '0') + ' ' +
         String(now.getHours()).padStart(2, '0') + ':' +
         String(now.getMinutes()).padStart(2, '0');
-
+ 
       const newSub = {
         userEmail: currentUser.email,
         pengusulName: currentUser.name,
@@ -1740,7 +1764,7 @@
         catatanAdmin: '',
         createdAt: formattedDate
       };
-
+ 
       db.collection("submissions").add(newSub).then(() => {
         selectedFileName = '';
         selectedFileUrl = '';
@@ -1756,26 +1780,26 @@
         }
       });
     }
-
+ 
     function updateDanaStatus(docId, newStatus) {
       if (currentUser.role !== 'dmph') return;
       const sub = submissions.find(s => s.docId === docId);
       if (!sub) return;
-
+ 
       sub.statusDana = newStatus;
-
+ 
       const badgeContainer = document.getElementById(`badge-dana-container-${docId}`);
       if (badgeContainer) {
         badgeContainer.innerHTML = renderBadgeDana(newStatus, sub.jenisAjuan);
       }
-
+ 
       const rowElement = document.getElementById(`row-${docId}`);
       if (rowElement) {
         rowElement.setAttribute('data-dana', newStatus);
       }
-
+ 
       filterAdminTable();
-
+ 
       db.collection("submissions").doc(docId).update({ 
         statusDana: newStatus 
       }).then(() => {
@@ -1784,7 +1808,7 @@
         showToast('Gagal', 'Gagal memperbarui status dana ke database.', 'error');
       });
     }
-
+ 
     function deleteSubmission(docId) {
       const sub = submissions.find(s => s.docId === docId);
       if (!sub) return;
@@ -1797,29 +1821,23 @@
         });
       }
     }
-
+ 
     function deleteArchiveYear(period, event) {
       if (event) event.stopPropagation();
-
+ 
       const targets = archivedSubmissions.filter(s => (s.archivePeriod || '2026') === period);
       if (targets.length === 0) {
         showToast('Informasi', `Tidak ada data arsip di periode ${period}.`, 'info');
         return;
       }
-
+ 
       if (confirm(`Apakah Anda yakin ingin menghapus SELURUH data arsip & histogram periode ${period} (${targets.length} berkas)? \n\nTindakan ini tidak dapat dibatalkan.`)) {
         showToast('Memproses', `Menghapus arsip periode ${period}...`, 'info');
         
-        const batch = db.batch();
-        targets.forEach(item => {
-          const ref = db.collection("archives").doc(item.docId);
-          batch.delete(ref);
-        });
-
-        batch.commit().then(() => {
+        deleteInChunks("archives", targets).then(() => {
           archivedSubmissions = archivedSubmissions.filter(s => (s.archivePeriod || '2026') !== period);
           if (selectedArchiveYear === period) selectedArchiveYear = null;
-
+ 
           showToast('Arsip Dihapus', `Seluruh berkas arsip & histogram periode ${period} berhasil dibersihkan.`, 'success');
           renderApp();
         }).catch(err => {
@@ -1828,30 +1846,30 @@
         });
       }
     }
-
+ 
     function filterAdminTable() {
       const searchEl = document.getElementById('adminSearch');
       const jenisEl = document.getElementById('adminFilterJenis');
       const danaEl = document.getElementById('adminFilterDana');
-
+ 
       if (searchEl) currentAdminSearch = searchEl.value;
       if (jenisEl) currentAdminFilterJenis = jenisEl.value;
       if (danaEl) currentAdminFilterDana = danaEl.value;
-
+ 
       const search = currentAdminSearch.toLowerCase();
       const jenisFilter = currentAdminFilterJenis;
       const danaFilter = currentAdminFilterDana;
-
+ 
       const rows = document.querySelectorAll('.submission-row');
       rows.forEach(row => {
         const rowSearch = row.getAttribute('data-search');
         const rowJenis = row.getAttribute('data-jenis');
         const rowDana = row.getAttribute('data-dana');
-
+ 
         const matchSearch = rowSearch.includes(search);
         const matchJenis = jenisFilter === 'ALL' || rowJenis === jenisFilter;
         const matchDana = danaFilter === 'ALL' || rowDana === danaFilter;
-
+ 
         if (matchSearch && matchJenis && matchDana) {
           row.style.display = '';
         } else {
@@ -1859,59 +1877,79 @@
         }
       });
     }
-
+ 
     function openArchiveModal() {
       const currentYear = new Date().getFullYear();
       document.getElementById('active-archive-year-label').innerText = currentYear;
       document.getElementById('archive-modal').classList.remove('hidden');
     }
-
+ 
     function closeArchiveModal() {
       document.getElementById('archive-modal').classList.add('hidden');
     }
-
-    function executeAutoArchive() {
+ 
+    async function executeAutoArchive() {
       const currentYear = String(new Date().getFullYear());
       if (submissions.length === 0) {
         showToast('Informasi', 'Tidak ada data pengajuan aktif untuk diarsipkan.', 'info');
         closeArchiveModal();
         return;
       }
-
+ 
       const btn = document.getElementById('btn-execute-archive');
       btn.disabled = true;
       btn.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> Memproses Arsip...`;
-
-      const batch = db.batch();
+ 
+      const MAX_BYTES = 4 * 1024 * 1024; // jauh di bawah batas request Firestore
+      const MAX_OPS = 400;
+      const archivedAt = new Date().toISOString();
       const newlyArchived = [];
-
-      submissions.forEach((sub) => {
-        const archiveRef = db.collection("archives").doc();
-        let archiveData = { ...sub, archivePeriod: currentYear, archivedAt: new Date().toISOString() };
-        delete archiveData.docId;
-        
-        batch.set(archiveRef, archiveData);
-        newlyArchived.push({ ...archiveData, docId: archiveRef.id });
-      });
-
-      batch.commit().then(() => {
-        archivedSubmissions = [...newlyArchived, ...archivedSubmissions];
-        showToast('Berhasil Diproses!', `Seluruh data (${submissions.length}) & rekap histogram berhasil masuk ke Arsip Periode ${currentYear}.`, 'success');
+      let batch = db.batch(), bytes = 0, ops = 0;
+ 
+      try {
+        for (const sub of submissions) {
+          const { docId, ...data } = sub;
+          const archiveData = { ...data, archivePeriod: currentYear, archivedAt };
+          const size = new Blob([JSON.stringify(archiveData)]).size;
+ 
+          if (ops > 0 && (bytes + size > MAX_BYTES || ops >= MAX_OPS)) {
+            await batch.commit();
+            batch = db.batch(); bytes = 0; ops = 0;
+          }
+ 
+          // ID tetap, jadi kalau diulang tidak jadi dobel
+          const ref = db.collection("archives").doc(`${currentYear}_${docId}`);
+          batch.set(ref, archiveData);
+          newlyArchived.push({ ...archiveData, docId: ref.id });
+          bytes += size; ops++;
+        }
+        if (ops > 0) await batch.commit();
+ 
+        const ids = new Set(newlyArchived.map(a => a.docId));
+        archivedSubmissions = [...newlyArchived, ...archivedSubmissions.filter(a => !ids.has(a.docId))];
+        showToast('Berhasil Diproses!', `${newlyArchived.length} data masuk Arsip Periode ${currentYear}.`, 'success');
         closeArchiveModal();
-        btn.disabled = false;
-        btn.innerHTML = `<i class="fa-solid fa-box-archive"></i> Ya, Arsipkan Sekarang`;
-        
         currentTab = 'archives';
         selectedArchiveYear = currentYear;
         renderApp();
-      }).catch(err => {
+      } catch (err) {
         console.error(err);
-        showToast('Gagal', 'Gagal memproses pengarsipan data.', 'error');
+        showToast('Gagal Arsip', `${err.code || ''}: ${err.message}`, 'error');
+      } finally {
         btn.disabled = false;
         btn.innerHTML = `<i class="fa-solid fa-box-archive"></i> Ya, Arsipkan Sekarang`;
-      });
+      }
     }
-
+ 
+    // Hapus banyak dokumen secara bertahap agar tidak "write too big"
+    async function deleteInChunks(collectionName, items) {
+      for (let i = 0; i < items.length; i += 20) {
+        const batch = db.batch();
+        items.slice(i, i + 20).forEach(item => batch.delete(db.collection(collectionName).doc(item.docId)));
+        await batch.commit();
+      }
+    }
+ 
     function executeResetActiveData() {
       if (submissions.length === 0) {
         showToast('Informasi', 'Tabel pengajuan aktif sudah kosong.', 'info');
@@ -1921,13 +1959,7 @@
       if (confirm('Yakin ingin mereset/membersihkan seluruh data aktif di panel DMPH? \n\n(Catatan: Data yang sudah diarsipkan di Arsip Periode beserta histogramnya tidak akan terpengaruh dan tetap aman).')) {
         showToast('Memproses', 'Membersihkan data pengajuan aktif...', 'info');
         
-        const batch = db.batch();
-        submissions.forEach((sub) => {
-          const docRef = db.collection("submissions").doc(sub.docId);
-          batch.delete(docRef);
-        });
-
-        batch.commit().then(() => {
+        deleteInChunks("submissions", submissions).then(() => {
           showToast('Berhasil Reset', 'Seluruh data pengajuan aktif telah dibersihkan dari tabel DMPH.', 'success');
           loadSubmissionsFromCloud();
         }).catch(err => {
@@ -1935,7 +1967,7 @@
         });
       }
     }
-
+ 
     function viewFile(filename, fileUrl, title = 'Pratinjau Berkas Dokumen') {
       currentActiveFile = { name: filename, url: fileUrl };
       document.getElementById('modal-file-name').innerText = filename;
@@ -1955,7 +1987,7 @@
       }
       document.getElementById('file-modal').classList.remove('hidden');
     }
-
+ 
     function simulateDownload() {
       if (currentActiveFile && currentActiveFile.url) {
         const a = document.createElement('a');
@@ -1969,19 +2001,19 @@
         showToast('Informasi Berkas', `Simulasi membuka gambar: ${currentActiveFile ? currentActiveFile.name : 'Gambar'}`, 'info');
       }
     }
-
+ 
     function closeFileModal() {
       document.getElementById('file-modal').classList.add('hidden');
       currentActiveFile = null;
     }
-
+ 
     function showToast(title, message, type = 'info') {
       const container = document.getElementById('toast-container');
       const toast = document.createElement('div');
       
       let bg = 'bg-slate-900 text-white border border-slate-700 shadow-xl';
       let icon = '<i class="fa-solid fa-circle-info text-sky-400"></i>';
-
+ 
       if (type === 'success') {
         bg = 'bg-mpq-900 text-emerald-100 border border-emerald-700 shadow-xl';
         icon = '<i class="fa-solid fa-circle-check text-emerald-400"></i>';
@@ -1989,7 +2021,7 @@
         bg = 'bg-rose-950 text-rose-100 border border-rose-700 shadow-xl';
         icon = '<i class="fa-solid fa-triangle-exclamation text-rose-400"></i>';
       }
-
+ 
       toast.className = `${bg} px-4 py-3 rounded-2xl pointer-events-auto flex items-start space-x-3 max-w-sm text-xs transition duration-300`;
       toast.innerHTML = `
         <div class="text-base mt-0.5">${icon}</div>
@@ -1998,29 +2030,29 @@
           <p class="text-slate-200 mt-0.5">${message}</p>
         </div>
       `;
-
+ 
       container.appendChild(toast);
       setTimeout(() => {
         toast.style.opacity = '0';
         setTimeout(() => toast.remove(), 300);
       }, 3500);
     }
-
+ 
     function formatRupiahInput(input) {
       let angka = input.value.replace(/[^,\d]/g, '');
       let split = angka.split(',');
       let sisa = split[0].length % 3;
       let rupiah = split[0].substr(0, sisa);
       let ribuan = split[0].substr(sisa).match(/\d{3}/gi);
-
+ 
       if (ribuan) {
         let separator = sisa ? '.' : '';
         rupiah += separator + ribuan.join('.');
       }
-
+ 
       input.value = split[1] !== undefined ? rupiah + ',' + split[1] : rupiah;
     }
-
+ 
     function loadSubmissionsFromCloud() {
       Promise.all([
         db.collection("submissions").orderBy("createdAt", "desc").get(),
@@ -2033,17 +2065,17 @@
           tempSubmissions.push(data);
         });
         submissions = tempSubmissions;
-
+ 
         let tempArchives = [];
         const currentYearNum = new Date().getFullYear();
         const batchDelete = db.batch();
         let hasExpiredData = false;
-
+ 
         archSnapshot.forEach((doc) => {
           let data = doc.data();
           data.docId = doc.id;
           const archiveYear = parseInt(data.archivePeriod || currentYearNum, 10);
-
+ 
           if (currentYearNum - archiveYear > 2) {
             batchDelete.delete(db.collection("archives").doc(doc.id));
             hasExpiredData = true;
@@ -2051,11 +2083,11 @@
             tempArchives.push(data);
           }
         });
-
+ 
         if (hasExpiredData) {
           batchDelete.commit().catch(err => console.error("Gagal membersihkan arsip kedaluwarsa:", err));
         }
-
+ 
         archivedSubmissions = tempArchives;
         renderApp();
       }).catch((error) => {
@@ -2064,7 +2096,7 @@
         renderApp();
       });
     }
-
+ 
     window.onload = function() {
       verifyAndLoadSession();
       loadSubmissionsFromCloud();
@@ -2072,3 +2104,4 @@
   </script>
 </body>
 </html>
+ 
