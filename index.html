@@ -10,6 +10,7 @@
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
   <!-- Firebase App & Firestore via CDN -->
   <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-auth-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore-compat.js"></script>
  
   <script>
@@ -32,21 +33,6 @@
     
     // PERBAIKAN: Aktifkan auto-detect Long Polling untuk mengatasi masalah koneksi/timeout
     db.settings({ experimentalAutoDetectLongPolling: true });
- 
-    // >>> TAMBAHKAN SCRIPT INI DI SINI <<<
-    db.enablePersistence()
-      .then(() => {
-        console.log("Offline cache (Persistence) berhasil aktif!");
-      })
-      .catch((err) => {
-        if (err.code === 'failed-precondition') {
-          // Terjadi jika ada tab aplikasi lain yang juga sedang terbuka di browser
-          console.warn("Persistence gagal: Multi-tab terbuka secara bersamaan.");
-        } else if (err.code === 'unimplemented') {
-          // Browser lama tidak mendukung penyimpanan IndexedDB
-          console.warn("Persistence gagal: Browser tidak mendukung offline cache.");
-        }
-      });
  
     tailwind.config = {
       theme: {
@@ -206,12 +192,12 @@
   <script>
     const MPQ_LOGO_HTML = `<img src="logo-mpq.png" alt="Logo MPQ UMS" class="w-full h-full object-contain" onError="this.onerror=null; this.parentElement.innerHTML='<i class=&quot;fa-solid fa-book-quran text-mpq-900 text-2xl&quot;></i>';" />`;
  
-    const ACCOUNTS = [
-      { email: 'dmphjuara@gmail.com', pass: 'dmphjuara45!', name: "DMPH JUARA", nim: "PENGURUS-DMPH", role: 'dmph' }
-    ];
+    const DMPH_EMAIL = 'dmphjuara@gmail.com';
+    const STUDENT_DOMAIN = '@student.ums.ac.id';
+    const auth = firebase.auth();
  
-    let sessionToken = localStorage.getItem('LASKAR_SESSION_TOKEN') || null;
-    let currentUser = null; 
+    let currentUser = null;
+    let globalStats = []; // data statistik tanpa identitas
     let currentTab = 'form'; 
     let submissions = []; 
     let archivedSubmissions = []; 
@@ -227,51 +213,39 @@
     let currentAdminFilterJenis = 'ALL';
     let currentAdminFilterDana = 'ALL';
  
-    function createEncryptedToken(user) {
-      const payload = {
-        email: user.email,
-        role: user.role,
-        exp: Date.now() + (8 * 60 * 60 * 1000),
-        hash: btoa(user.email + ':' + user.role + ':' + Date.now())
-      };
-      return btoa(JSON.stringify(payload));
+    // Cegah teks isian pengguna dijalankan sebagai kode di halaman DMPH
+    const SAFE_CHARS = { '<': '‹', '>': '›', '"': '”', "'": '’', '`': '’', '&': '＆', '\\': '/' };
+    const cleanText = v => String(v ?? '').replace(/[<>"'`&\\]/g, c => SAFE_CHARS[c]);
+    const cleanImage = v => /^data:image\/(jpeg|png);base64,[A-Za-z0-9+\/=]+$/.test(v || '') ? v : '';
+    const TEXT_FIELDS = ['userEmail','pengusulName','pengusulNim','jenisAjuan','nominalDetail','namaEvent','namaCabang','level','jenisKompetisi','juara','namaTim','rekeningProvider','nomorRekening','sertifikatName','statusDana','createdAt'];
+ 
+    function readDocs(snapshot) {
+      const list = [];
+      snapshot.forEach(doc => {
+        if (!/^[\w-]+$/.test(doc.id)) return;
+        const raw = doc.data(), data = {};
+        Object.keys(raw).forEach(k => { data[k] = cleanText(raw[k]); });
+        TEXT_FIELDS.forEach(k => { data[k] = data[k] || ''; });
+        data.fileUrl = cleanImage(raw.fileUrl);
+        data.buktiTransferUrl = cleanImage(raw.buktiTransferUrl);
+        data.docId = doc.id;
+        list.push(data);
+      });
+      return list;
     }
  
-    function verifyAndLoadSession() {
-      if (!sessionToken) {
-        currentUser = null;
-        return;
+    function userFromAuth(user) {
+      if (!user || !user.email || !user.emailVerified) return null;
+      const email = user.email.toLowerCase();
+      if (email === DMPH_EMAIL) return { email, name: 'DMPH JUARA', nim: 'PENGURUS-DMPH', role: 'dmph' };
+      if (email.endsWith(STUDENT_DOMAIN)) {
+        const nim = cleanText(email.split('@')[0].toUpperCase());
+        return { email, name: cleanText(user.displayName) || `MAHASISWA (${nim})`, nim, role: 'mahasiswa' };
       }
-      try {
-        const decoded = JSON.parse(atob(sessionToken));
-        if (decoded.exp < Date.now()) {
-          sessionToken = null;
-          localStorage.removeItem('LASKAR_SESSION_TOKEN');
-          currentUser = null;
-          showToast('Sesi Berakhir', 'Sesi login Anda telah kadaluarsa. Silakan masuk kembali.', 'error');
-          return;
-        }
-        
-        let account = ACCOUNTS.find(a => a.email.toLowerCase() === decoded.email.toLowerCase() && a.role === decoded.role);
-        if (!account && decoded.email.endsWith('@student.ums.ac.id')) {
-          const nimExtract = decoded.email.split('@')[0].toUpperCase();
-          account = {
-            email: decoded.email,
-            pass: '',
-            name: decoded.userName || `MAHASISWA (${nimExtract})`,
-            nim: nimExtract,
-            role: 'mahasiswa'
-          };
-        }
-        currentUser = account || null;
-      } catch (e) {
-        sessionToken = null;
-        currentUser = null;
-      }
+      return null;
     }
  
     function renderApp() {
-      verifyAndLoadSession();
       const app = document.getElementById('app');
       
       if (!currentUser) {
@@ -406,56 +380,15 @@
             </div>
  
             <div class="p-8 space-y-5">
-              <form onsubmit="handleLoginSubmit(event)" class="space-y-4.5">
-                <div>
-                  <label class="block text-sm font-bold text-slate-700 mb-1.5">Email</label>
-                  <div class="relative">
-                    <span class="absolute inset-y-0 left-0 flex items-center pl-3.5 text-slate-400">
-                      <i class="fa-solid fa-envelope"></i>
-                    </span>
-                    <input type="email" id="login-email" required oninput="handleEmailInput(this.value)" class="w-full pl-10 pr-4 py-2.5 text-sm bg-slate-50/50 border border-slate-200 rounded-2xl focus:ring-2 focus:ring-mpq-600 focus:bg-white outline-none transition shadow-inner" placeholder="Email @student.ums.ac.id">
-                  </div>
-                  <p class="text-[11px] text-slate-500 mt-1.5 pl-1" id="email-hint">Masukkan email Anda untuk melanjutkan.</p>
-                </div>
- 
-                <div id="password-group">
-                  <label class="block text-sm font-bold text-slate-700 mb-1.5">Kata Sandi</label>
-                  <div class="relative">
-                    <span class="absolute inset-y-0 left-0 flex items-center pl-3.5 text-slate-400">
-                      <i class="fa-solid fa-lock"></i>
-                    </span>
-                    <input type="password" id="login-password" required class="w-full pl-10 pr-4 py-2.5 text-sm bg-slate-50/50 border border-slate-200 rounded-2xl focus:ring-2 focus:ring-mpq-600 focus:bg-white outline-none transition shadow-inner" placeholder="••••••••">
-                  </div>
-                </div>
- 
-                <button type="submit" id="btn-login-submit" class="w-full py-3 bg-gradient-to-r from-mpq-800 to-mpq-900 hover:from-mpq-900 hover:to-emerald-950 text-white font-bold rounded-2xl text-sm transition shadow-lg shadow-mpq-900/30 flex items-center justify-center space-x-2 transform hover:-translate-y-0.5">
-                  <i class="fa-solid fa-right-to-bracket text-xs"></i>
-                  <span id="btn-login-text">Masuk Sesi</span>
-                </button>
-              </form>
+              <button onclick="handleGoogleLogin()" class="w-full py-3 bg-gradient-to-r from-mpq-800 to-mpq-900 text-white font-bold rounded-2xl text-sm transition shadow-lg flex items-center justify-center space-x-2">
+                <i class="fa-solid fa-right-to-bracket text-xs"></i>
+                <span>Masuk dengan Google</span>
+              </button>
+              <p class="text-xs text-slate-500 text-center">Mahasiswa: gunakan akun @student.ums.ac.id</p>
             </div>
           </div>
         </div>
       `;
-    }
- 
-    function handleEmailInput(val) {
-      const email = val.trim().toLowerCase();
-      const pwdGroup = document.getElementById('password-group');
-      const pwdInput = document.getElementById('login-password');
-      const btnText = document.getElementById('btn-login-text');
-      const hint = document.getElementById('email-hint');
- 
-      if (email.endsWith('@student.ums.ac.id')) {
-        pwdGroup.style.display = 'none';
-        pwdInput.removeAttribute('required');
-        btnText.innerText = 'Masuk Tanpa Sandi';
-      } else {
-        pwdGroup.style.display = 'block';
-        pwdInput.setAttribute('required', 'true');
-        btnText.innerText = 'Masuk Sesi';
-        hint.innerText = 'Email umum wajib menggunakan kata sandi.';
-      }
     }
  
     function renderMainContent() {
@@ -777,9 +710,9 @@
                         `}
                       </td>
                       <td class="py-4 px-4 text-center">
-                        <button onclick="deleteSubmission('${sub.docId}')" title="Hapus Pengajuan" class="w-9 h-9 bg-rose-50 hover:bg-rose-600 text-rose-600 hover:text-white rounded-xl transition flex items-center justify-center border border-rose-200 mx-auto shadow-sm">
+                        ${['Disetujui','Dana Dicairkan'].includes(sub.statusDana) ? '<span class="text-slate-400">-</span>' : `<button onclick="deleteSubmission('${sub.docId}')" title="Hapus Pengajuan" class="w-9 h-9 bg-rose-50 hover:bg-rose-600 text-rose-600 hover:text-white rounded-xl transition flex items-center justify-center border border-rose-200 mx-auto shadow-sm">
                           <i class="fa-solid fa-trash-can text-sm"></i>
-                        </button>
+                        </button>`}
                       </td>
                     </tr>
                   `).join('')}
@@ -794,7 +727,7 @@
     // PANEL STATISTIK MAHASISWA (TANPA DROPDOWN TAHUN REDUNDAN, MURNI LIVE REPORT TAHUN BERJALAN)
     function renderMahasiswaStatisticsView() {
       // seluruh pengajuan, sama seperti panel DMPH
-      const mySubs = submissions;
+      const mySubs = globalStats;
       
       const totalAjuan = mySubs.length;
       const totalJuara1 = mySubs.filter(s => (s.juara || '').trim().toLowerCase() === 'juara 1').length;
@@ -1532,57 +1465,18 @@
       return `<span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl text-[11px] font-bold bg-slate-100 text-slate-600 border border-slate-200"><i class="fa-solid fa-clock text-slate-400"></i> Belum Diproses</span>`;
     }
  
-    function handleLoginSubmit(e) {
-      e.preventDefault();
-      const emailInput = document.getElementById('login-email').value.trim().toLowerCase();
-      const passInput = document.getElementById('login-password') ? document.getElementById('login-password').value.trim() : '';
- 
-      if (!emailInput) {
-        showToast('Login Gagal', 'Email wajib diisi!', 'error');
-        return;
-      }
- 
-      if (emailInput.endsWith('@student.ums.ac.id')) {
-        const nimExtract = emailInput.split('@')[0].toUpperCase();
-        let account = ACCOUNTS.find(a => a.email.toLowerCase() === emailInput);
-        if (!account) {
-          account = { email: emailInput, pass: '', name: `MAHASISWA (${nimExtract})`, nim: nimExtract, role: 'mahasiswa' };
-          ACCOUNTS.push(account);
-        }
- 
-        sessionToken = createEncryptedToken(account);
-        localStorage.setItem('LASKAR_SESSION_TOKEN', sessionToken);
-        currentUser = account;
-        currentTab = 'form';
-        showToast('Login Berhasil', `Selamat datang! Silakan isi formulir pengajuan.`, 'success');
-        renderApp();
-        return;
-      }
- 
-      if (!passInput) {
-        showToast('Login Gagal', 'Kata sandi wajib diisi untuk email ini!', 'error');
-        return;
-      }
- 
-      let account = ACCOUNTS.find(a => a.email.toLowerCase() === emailInput);
-      if (account && account.pass === passInput) {
-        sessionToken = createEncryptedToken(account);
-        localStorage.setItem('LASKAR_SESSION_TOKEN', sessionToken);
-        currentUser = account;
-        currentTab = account.role === 'dmph' ? 'dmph_review' : 'form';
-        showToast('Login Berhasil', `Selamat datang, ${currentUser.name}!`, 'success');
-        renderApp();
-      } else {
-        showToast('Login Gagal', 'Email atau kata sandi tidak sesuai!', 'error');
-      }
+    function handleGoogleLogin() {
+      const provider = new firebase.auth.GoogleAuthProvider();
+      provider.setCustomParameters({ prompt: 'select_account' });
+      auth.signInWithPopup(provider).catch(err => {
+        console.error(err);
+        showToast('Login Gagal', err.code || err.message, 'error');
+      });
     }
  
     function handleLogout() {
-      sessionToken = null;
-      currentUser = null;
-      localStorage.removeItem('LASKAR_SESSION_TOKEN');
-      showToast('Logout Selesai', 'Anda telah keluar dari sesi LASKAR.', 'info');
-      renderApp();
+      // muat ulang agar data akun sebelumnya hilang dari memori
+      auth.signOut().then(() => location.reload());
     }
  
     function switchTab(tab) {
@@ -1801,6 +1695,9 @@
       db.collection("submissions").doc(docId).update({ 
         statusDana: newStatus 
       }).then(() => {
+        const changed = submissions.find(s => s.docId === docId);
+        if (changed) changed.statusDana = newStatus;
+        publishStats();
         showToast('Berhasil', `Status dana diperbarui menjadi ${newStatus}.`, 'success');
       }).catch((err) => {
         showToast('Gagal', 'Gagal memperbarui status dana ke database.', 'error');
@@ -2051,53 +1948,57 @@
       input.value = split[1] !== undefined ? rupiah + ',' + split[1] : rupiah;
     }
  
+    // ringkasan tanpa nama/rekening untuk grafik mahasiswa
+    function publishStats() {
+      const items = submissions.map(x => ({ juara: x.juara, jenisAjuan: x.jenisAjuan, level: x.level, statusDana: x.statusDana }));
+      db.collection("stats").doc("global").set({ items }).catch(err => console.error(err));
+    }
+ 
     function loadSubmissionsFromCloud() {
-      Promise.all([
-        db.collection("submissions").orderBy("createdAt", "desc").get(),
-        db.collection("archives").get()
-      ]).then(([subSnapshot, archSnapshot]) => {
-        let tempSubmissions = [];
-        subSnapshot.forEach((doc) => {
-          let data = doc.data();
-          data.docId = doc.id; 
-          tempSubmissions.push(data);
-        });
-        submissions = tempSubmissions;
+      if (!currentUser) return;
+      const isDmph = currentUser.role === 'dmph';
+      const col = db.collection("submissions");
+      const jobs = isDmph
+        ? [col.get(), db.collection("archives").get()]
+        : [col.where("userEmail", "==", currentUser.email).get(), db.collection("stats").doc("global").get()];
  
-        let tempArchives = [];
-        const currentYearNum = new Date().getFullYear();
-        const batchDelete = db.batch();
-        let hasExpiredData = false;
+      Promise.all(jobs).then(([subSnap, second]) => {
+        submissions = readDocs(subSnap).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
  
-        archSnapshot.forEach((doc) => {
-          let data = doc.data();
-          data.docId = doc.id;
-          const archiveYear = parseInt(data.archivePeriod || currentYearNum, 10);
+        if (isDmph) {
+          const year = new Date().getFullYear();
+          const all = readDocs(second);
+          const expired = all.filter(a => year - parseInt(a.archivePeriod || year, 10) > 2);
+          if (expired.length) deleteInChunks("archives", expired).catch(err => console.error(err));
+          archivedSubmissions = all.filter(a => !expired.includes(a));
  
-          if (currentYearNum - archiveYear > 2) {
-            batchDelete.delete(db.collection("archives").doc(doc.id));
-            hasExpiredData = true;
-          } else {
-            tempArchives.push(data);
-          }
-        });
- 
-        if (hasExpiredData) {
-          batchDelete.commit().catch(err => console.error("Gagal membersihkan arsip kedaluwarsa:", err));
+          publishStats();
+        } else {
+          globalStats = (second.exists && second.data().items) || [];
         }
- 
-        archivedSubmissions = tempArchives;
         renderApp();
-      }).catch((error) => {
+      }).catch(error => {
         console.error("Gagal mengambil data dari Firestore: ", error);
-        showToast('Koneksi Database', 'Gagal memuat data dari cloud.', 'error');
+        showToast('Koneksi Database', `Gagal memuat data: ${error.code || error.message}`, 'error');
         renderApp();
       });
     }
  
     window.onload = function() {
-      verifyAndLoadSession();
-      loadSubmissionsFromCloud();
+      localStorage.removeItem('LASKAR_SESSION_TOKEN');
+      auth.onAuthStateChanged(user => {
+        currentUser = userFromAuth(user);
+        if (user && !currentUser) {
+          showToast('Akun Tidak Diizinkan', 'Gunakan akun @student.ums.ac.id.', 'error');
+          auth.signOut();
+          return;
+        }
+        if (currentUser) {
+          currentTab = currentUser.role === 'dmph' ? 'dmph_review' : 'form';
+          loadSubmissionsFromCloud();
+        }
+        renderApp();
+      });
     };
   </script>
 </body>
