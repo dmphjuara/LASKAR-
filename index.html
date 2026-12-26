@@ -10,7 +10,6 @@
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
   <!-- Firebase App & Firestore via CDN -->
   <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-app-compat.js"></script>
-  <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-auth-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore-compat.js"></script>
  
   <script>
@@ -33,9 +32,21 @@
     
     // PERBAIKAN: Aktifkan auto-detect Long Polling untuk mengatasi masalah koneksi/timeout
     db.settings({ experimentalAutoDetectLongPolling: true });
-
-    // Simpan salinan data di perangkat supaya tampil lebih cepat
-    db.enablePersistence().catch(err => console.warn('Cache tidak aktif:', err.code));
+ 
+    // >>> TAMBAHKAN SCRIPT INI DI SINI <<<
+    db.enablePersistence()
+      .then(() => {
+        console.log("Offline cache (Persistence) berhasil aktif!");
+      })
+      .catch((err) => {
+        if (err.code === 'failed-precondition') {
+          // Terjadi jika ada tab aplikasi lain yang juga sedang terbuka di browser
+          console.warn("Persistence gagal: Multi-tab terbuka secara bersamaan.");
+        } else if (err.code === 'unimplemented') {
+          // Browser lama tidak mendukung penyimpanan IndexedDB
+          console.warn("Persistence gagal: Browser tidak mendukung offline cache.");
+        }
+      });
  
     tailwind.config = {
       theme: {
@@ -103,9 +114,6 @@
     /* Panel putih dibuat tembus pandang agar logo terlihat */
     main .bg-white, #app aside { background-color: rgba(255, 255, 255, 0.45); backdrop-filter: none; }
     main .bg-slate-50\/50, main .bg-slate-50\/60, main .bg-slate-50\/80, main .bg-slate-50 { background-color: rgba(248, 250, 252, 0.35); }
-    /* Sorotan baris saat kursor lewat tetap tembus pandang */
-    main tbody tr:hover { background-color: rgba(22, 163, 74, 0.08) !important; }
-    .custom-scrollbar::-webkit-scrollbar-track { background: transparent; }
   </style>
 </head>
 <body class="bg-gradient-to-br from-emerald-50 via-slate-50 to-amber-50/30 text-slate-800 min-h-screen flex flex-col font-serif">
@@ -198,6 +206,11 @@
   <script>
     const MPQ_LOGO_HTML = `<img src="logo-mpq.png" alt="Logo MPQ UMS" class="w-full h-full object-contain" onError="this.onerror=null; this.parentElement.innerHTML='<i class=&quot;fa-solid fa-book-quran text-mpq-900 text-2xl&quot;></i>';" />`;
  
+    const ACCOUNTS = [
+      { email: 'dmphjuara@gmail.com', pass: 'dmphjuara45!', name: "DMPH JUARA", nim: "PENGURUS-DMPH", role: 'dmph' }
+    ];
+ 
+    let sessionToken = localStorage.getItem('LASKAR_SESSION_TOKEN') || null;
     let currentUser = null; 
     let currentTab = 'form'; 
     let submissions = []; 
@@ -214,28 +227,51 @@
     let currentAdminFilterJenis = 'ALL';
     let currentAdminFilterDana = 'ALL';
  
-    const DMPH_EMAIL = 'dmphjuara@gmail.com';
-    const auth = firebase.auth();
-
-    function userDariGoogle(u) {
-      const email = (u.email || '').toLowerCase();
-      if (email === DMPH_EMAIL) return { email, name: 'DMPH JUARA', nim: 'PENGURUS-DMPH', role: 'dmph' };
-      if (email.endsWith('@student.ums.ac.id') || email.endsWith('@ums.ac.id')) {
-        const nim = email.split('@')[0].toUpperCase();
-        return { email, name: u.displayName || `MAHASISWA (${nim})`, nim, role: 'mahasiswa' };
+    function createEncryptedToken(user) {
+      const payload = {
+        email: user.email,
+        role: user.role,
+        exp: Date.now() + (8 * 60 * 60 * 1000),
+        hash: btoa(user.email + ':' + user.role + ':' + Date.now())
+      };
+      return btoa(JSON.stringify(payload));
+    }
+ 
+    function verifyAndLoadSession() {
+      if (!sessionToken) {
+        currentUser = null;
+        return;
       }
-      return null;
+      try {
+        const decoded = JSON.parse(atob(sessionToken));
+        if (decoded.exp < Date.now()) {
+          sessionToken = null;
+          localStorage.removeItem('LASKAR_SESSION_TOKEN');
+          currentUser = null;
+          showToast('Sesi Berakhir', 'Sesi login Anda telah kadaluarsa. Silakan masuk kembali.', 'error');
+          return;
+        }
+        
+        let account = ACCOUNTS.find(a => a.email.toLowerCase() === decoded.email.toLowerCase() && a.role === decoded.role);
+        if (!account && decoded.email.endsWith('@student.ums.ac.id')) {
+          const nimExtract = decoded.email.split('@')[0].toUpperCase();
+          account = {
+            email: decoded.email,
+            pass: '',
+            name: decoded.userName || `MAHASISWA (${nimExtract})`,
+            nim: nimExtract,
+            role: 'mahasiswa'
+          };
+        }
+        currentUser = account || null;
+      } catch (e) {
+        sessionToken = null;
+        currentUser = null;
+      }
     }
-
-    // Netralkan karakter yang bisa menyisipkan kode ke halaman
-    function bersih(data) {
-      const ganti = { '<': '‹', '>': '›', '"': '”', "'": '’', '`': '’', '&': '＆', '\\': '＼' };
-      const hasil = {};
-      for (const k in data) hasil[k] = String(data[k] ?? '').replace(/[<>"'`&\\]/g, c => ganti[c]);
-      return hasil;
-    }
-
+ 
     function renderApp() {
+      verifyAndLoadSession();
       const app = document.getElementById('app');
       
       if (!currentUser) {
@@ -370,14 +406,56 @@
             </div>
  
             <div class="p-8 space-y-5">
-              <p class="text-sm text-slate-600 text-center">Gunakan akun Google <b>@student.ums.ac.id</b> atau <b>@ums.ac.id</b>. Pengurus: gunakan akun DMPH.</p>
-              <button onclick="loginGoogle()" class="w-full py-3 bg-mpq-800 hover:bg-mpq-900 text-white font-bold rounded-2xl text-sm">
-                <i class="fa-brands fa-google mr-2"></i> Masuk dengan Google
-              </button>
+              <form onsubmit="handleLoginSubmit(event)" class="space-y-4.5">
+                <div>
+                  <label class="block text-sm font-bold text-slate-700 mb-1.5">Email</label>
+                  <div class="relative">
+                    <span class="absolute inset-y-0 left-0 flex items-center pl-3.5 text-slate-400">
+                      <i class="fa-solid fa-envelope"></i>
+                    </span>
+                    <input type="email" id="login-email" required oninput="handleEmailInput(this.value)" class="w-full pl-10 pr-4 py-2.5 text-sm bg-slate-50/50 border border-slate-200 rounded-2xl focus:ring-2 focus:ring-mpq-600 focus:bg-white outline-none transition shadow-inner" placeholder="Email @student.ums.ac.id">
+                  </div>
+                  <p class="text-[11px] text-slate-500 mt-1.5 pl-1" id="email-hint">Masukkan email Anda untuk melanjutkan.</p>
+                </div>
+ 
+                <div id="password-group">
+                  <label class="block text-sm font-bold text-slate-700 mb-1.5">Kata Sandi</label>
+                  <div class="relative">
+                    <span class="absolute inset-y-0 left-0 flex items-center pl-3.5 text-slate-400">
+                      <i class="fa-solid fa-lock"></i>
+                    </span>
+                    <input type="password" id="login-password" required class="w-full pl-10 pr-4 py-2.5 text-sm bg-slate-50/50 border border-slate-200 rounded-2xl focus:ring-2 focus:ring-mpq-600 focus:bg-white outline-none transition shadow-inner" placeholder="••••••••">
+                  </div>
+                </div>
+ 
+                <button type="submit" id="btn-login-submit" class="w-full py-3 bg-gradient-to-r from-mpq-800 to-mpq-900 hover:from-mpq-900 hover:to-emerald-950 text-white font-bold rounded-2xl text-sm transition shadow-lg shadow-mpq-900/30 flex items-center justify-center space-x-2 transform hover:-translate-y-0.5">
+                  <i class="fa-solid fa-right-to-bracket text-xs"></i>
+                  <span id="btn-login-text">Masuk Sesi</span>
+                </button>
+              </form>
             </div>
           </div>
         </div>
       `;
+    }
+ 
+    function handleEmailInput(val) {
+      const email = val.trim().toLowerCase();
+      const pwdGroup = document.getElementById('password-group');
+      const pwdInput = document.getElementById('login-password');
+      const btnText = document.getElementById('btn-login-text');
+      const hint = document.getElementById('email-hint');
+ 
+      if (email.endsWith('@student.ums.ac.id')) {
+        pwdGroup.style.display = 'none';
+        pwdInput.removeAttribute('required');
+        btnText.innerText = 'Masuk Tanpa Sandi';
+      } else {
+        pwdGroup.style.display = 'block';
+        pwdInput.setAttribute('required', 'true');
+        btnText.innerText = 'Masuk Sesi';
+        hint.innerText = 'Email umum wajib menggunakan kata sandi.';
+      }
     }
  
     function renderMainContent() {
@@ -622,7 +700,6 @@
               <table class="w-full text-left border-collapse">
                 <thead>
                   <tr class="bg-slate-800 text-white text-xs font-bold uppercase tracking-wider border-b border-slate-700">
-                    <th class="py-3.5 px-4 text-center">No</th>
                     <th class="py-3.5 px-4">ID / Tanggal</th>
                     <th class="py-3.5 px-4">Jenis Ajuan</th>
                     <th class="py-3.5 px-4">Nominal</th>
@@ -639,16 +716,15 @@
                 <tbody class="divide-y divide-slate-100 text-xs">
                   ${mySubmissions.length === 0 ? `
                     <tr>
-                      <td colspan="12" class="py-16 text-center text-slate-400">
+                      <td colspan="11" class="py-16 text-center text-slate-400">
                         <div class="w-16 h-16 rounded-3xl bg-slate-100 flex items-center justify-center text-slate-400 text-2xl mx-auto mb-3">
                           <i class="fa-solid fa-box-open"></i>
                         </div>
                         Belum ada riwayat pengajuan. Klik "Buat Ajuan Baru" untuk memulai.
                       </td>
                     </tr>
-                  ` : mySubmissions.map((sub, i) => `
+                  ` : mySubmissions.map((sub) => `
                     <tr class="hover:bg-slate-50/80 transition">
-                      <td class="py-4 px-4 text-center font-bold text-slate-600">${i + 1}</td>
                       <td class="py-4 px-4 font-serif font-bold text-mpq-800">
                         ${sub.docId ? sub.docId.substring(0, 8) + '...' : '-'}
                         <p class="text-[10px] text-slate-400 font-serif font-normal mt-0.5">${sub.createdAt}</p>
@@ -701,9 +777,9 @@
                         `}
                       </td>
                       <td class="py-4 px-4 text-center">
-                        ${['Belum Diproses', 'Peserta (Tanpa Dana)'].includes(sub.statusDana) ? `<button onclick="deleteSubmission('${sub.docId}')" title="Hapus Pengajuan" class="w-9 h-9 bg-rose-50 hover:bg-rose-600 text-rose-600 hover:text-white rounded-xl transition flex items-center justify-center border border-rose-200 mx-auto shadow-sm">
+                        <button onclick="deleteSubmission('${sub.docId}')" title="Hapus Pengajuan" class="w-9 h-9 bg-rose-50 hover:bg-rose-600 text-rose-600 hover:text-white rounded-xl transition flex items-center justify-center border border-rose-200 mx-auto shadow-sm">
                           <i class="fa-solid fa-trash-can text-sm"></i>
-                        </button>` : ''}
+                        </button>
                       </td>
                     </tr>
                   `).join('')}
@@ -717,7 +793,8 @@
  
     // PANEL STATISTIK MAHASISWA (TANPA DROPDOWN TAHUN REDUNDAN, MURNI LIVE REPORT TAHUN BERJALAN)
     function renderMahasiswaStatisticsView() {
-      const mySubs = submissions.filter(s => s.userEmail.toLowerCase() === currentUser.email.toLowerCase());
+      // seluruh pengajuan, sama seperti panel DMPH
+      const mySubs = submissions;
       
       const totalAjuan = mySubs.length;
       const totalJuara1 = mySubs.filter(s => (s.juara || '').trim().toLowerCase() === 'juara 1').length;
@@ -738,10 +815,7 @@
  
       // Dataset global live report tahun berjalan
       const currentYearStr = String(new Date().getFullYear());
-      const globalDataSet = submissions.filter(s => {
-        const dateStr = s.createdAt || currentYearStr;
-        return dateStr.includes(currentYearStr);
-      });
+      const globalDataSet = mySubs;
  
       let histogramItems = [];
  
@@ -795,9 +869,9 @@
           <div class="bg-white p-6 rounded-3xl shadow-sm border border-slate-200/80 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
             <div>
               <h2 class="text-xl font-bold text-mpq-900 flex items-center gap-2.5">
-                <i class="fa-solid fa-chart-pie text-gold-500 text-lg"></i> Statistik & Grafik Prestasi Saya
+                <i class="fa-solid fa-chart-pie text-gold-500 text-lg"></i> Statistik & Grafik LASKAR
               </h2>
-              <p class="text-xs text-slate-500 mt-1">Ringkasan capaian dan rekapitulasi pengajuan akun: <strong class="text-mpq-800 font-serif">${currentUser.email}</strong></p>
+              <p class="text-xs text-slate-500 mt-1">Ringkasan capaian dan rekapitulasi seluruh pengajuan yang masuk ke LASKAR.</p>
             </div>
             <button onclick="switchTab('form')" class="px-4 py-2.5 bg-mpq-800 hover:bg-mpq-900 text-white rounded-2xl text-xs font-bold transition shadow-md shadow-mpq-900/20 flex items-center gap-2">
               <i class="fa-solid fa-plus"></i> Buat Ajuan Baru
@@ -888,7 +962,7 @@
                 <i class="fa-solid fa-earth-americas text-mpq-800"></i> Histogram Global LASKAR
               </h3>
               <span class="text-xs font-bold bg-emerald-100 text-emerald-900 px-3 py-1 rounded-xl border border-emerald-200">
-                <i class="fa-solid fa-calendar-days"></i> Tahun Berjalan (${currentYearStr})
+                <i class="fa-solid fa-calendar-days"></i> Seluruh Data Aktif
               </span>
             </div>
  
@@ -1093,7 +1167,6 @@
               <table class="w-full text-left border-collapse" id="admin-table">
                 <thead>
                   <tr class="bg-mpq-900 text-white text-xs font-bold uppercase tracking-wider">
-                    <th class="py-3.5 px-4 text-center">No</th>
                     <th class="py-3.5 px-4">Pengusul & Event</th>
                     <th class="py-3.5 px-4">Jenis Ajuan</th>
                     <th class="py-3.5 px-4">Nominal</th>
@@ -1109,15 +1182,14 @@
                 <tbody class="divide-y divide-slate-100 text-xs">
                   ${submissions.length === 0 ? `
                     <tr>
-                      <td colspan="11" class="py-16 text-center text-slate-400">
+                      <td colspan="10" class="py-16 text-center text-slate-400">
                         Belum ada berkas pengajuan yang masuk ke sistem DMPH.
                       </td>
                     </tr>
-                  ` : submissions.map((sub, i) => {
+                  ` : submissions.map((sub) => {
                     const isNonJuara = (sub.jenisAjuan || '').trim() === 'Non-Juara' || (sub.jenisAjuan || '').trim() === 'Apresiasi/Non-Juara';
                     return `
                     <tr class="hover:bg-slate-50/80 transition submission-row" id="row-${sub.docId}" data-search="${sub.pengusulName.toLowerCase()} ${sub.pengusulNim.toLowerCase()} ${sub.namaEvent.toLowerCase()} ${sub.namaCabang ? sub.namaCabang.toLowerCase() : ''}" data-jenis="${sub.jenisAjuan || 'Insentif'}" data-dana="${sub.statusDana}">
-                      <td class="row-no py-4 px-4 text-center font-bold text-slate-600">${i + 1}</td>
                       <td class="py-4 px-4">
                         <p class="font-bold text-slate-900 text-sm">${sub.pengusulName}</p>
                         <p class="text-[11px] font-serif text-slate-500">${sub.pengusulNim}</p>
@@ -1346,8 +1418,7 @@
                 <table class="w-full text-left border-collapse">
                   <thead>
                     <tr class="bg-slate-800 text-white text-xs font-bold uppercase tracking-wider">
-                      <th class="py-3.5 px-4 text-center">No</th>
-                    <th class="py-3.5 px-4">Pengusul & Event</th>
+                      <th class="py-3.5 px-4">Pengusul & Event</th>
                       <th class="py-3.5 px-4">Jenis Ajuan</th>
                       <th class="py-3.5 px-4">Nominal & Rekening</th>
                       <th class="py-3.5 px-4">Cabang Lomba</th>
@@ -1360,12 +1431,11 @@
                   <tbody class="divide-y divide-slate-100 text-xs">
                     ${filteredArchivedList.length === 0 ? `
                       <tr>
-                        <td colspan="9" class="py-16 text-center text-slate-400">Belum ada data pada periode ${selectedArchiveYear}.</td>
+                        <td colspan="8" class="py-16 text-center text-slate-400">Belum ada data pada periode ${selectedArchiveYear}.</td>
                       </tr>
-                    ` : filteredArchivedList.map((sub, i) => `
+                    ` : filteredArchivedList.map((sub) => `
                       <tr class="hover:bg-slate-50/80 transition">
-                        <td class="py-4 px-4 text-center font-bold text-slate-600">${i + 1}</td>
-                      <td class="py-4 px-4">
+                        <td class="py-4 px-4">
                           <p class="font-bold text-slate-900 text-sm">${sub.pengusulName}</p>
                           <p class="text-[11px] font-serif text-slate-500">${sub.pengusulNim}</p>
                           <p class="font-bold text-xs text-mpq-800 mt-1">${sub.namaEvent}</p>
@@ -1462,32 +1532,59 @@
       return `<span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl text-[11px] font-bold bg-slate-100 text-slate-600 border border-slate-200"><i class="fa-solid fa-clock text-slate-400"></i> Belum Diproses</span>`;
     }
  
-    function loginGoogle() {
-      const provider = new firebase.auth.GoogleAuthProvider();
-      provider.setCustomParameters({ prompt: 'select_account' });
-      auth.signInWithPopup(provider).catch(err => {
-        console.error(err);
-        const pesan = {
-          'auth/unauthorized-domain': 'Domain ' + location.hostname + ' belum didaftarkan di Firebase (Authorized domains).',
-          'auth/operation-not-allowed': 'Login Google belum diaktifkan di Firebase Console.',
-          'auth/operation-not-supported-in-this-environment': 'Buka lewat alamat web (https), bukan dari file di perangkat.',
-          'auth/popup-blocked': 'Popup diblokir browser. Izinkan popup lalu coba lagi.',
-          'auth/popup-closed-by-user': 'Jendela login ditutup sebelum selesai.'
-        };
-        showToast('Login Gagal', pesan[err.code] || ('Coba lagi di Chrome atau Safari. ' + (err.code || '')), 'error');
-      });
+    function handleLoginSubmit(e) {
+      e.preventDefault();
+      const emailInput = document.getElementById('login-email').value.trim().toLowerCase();
+      const passInput = document.getElementById('login-password') ? document.getElementById('login-password').value.trim() : '';
+ 
+      if (!emailInput) {
+        showToast('Login Gagal', 'Email wajib diisi!', 'error');
+        return;
+      }
+ 
+      if (emailInput.endsWith('@student.ums.ac.id')) {
+        const nimExtract = emailInput.split('@')[0].toUpperCase();
+        let account = ACCOUNTS.find(a => a.email.toLowerCase() === emailInput);
+        if (!account) {
+          account = { email: emailInput, pass: '', name: `MAHASISWA (${nimExtract})`, nim: nimExtract, role: 'mahasiswa' };
+          ACCOUNTS.push(account);
+        }
+ 
+        sessionToken = createEncryptedToken(account);
+        localStorage.setItem('LASKAR_SESSION_TOKEN', sessionToken);
+        currentUser = account;
+        currentTab = 'form';
+        showToast('Login Berhasil', `Selamat datang! Silakan isi formulir pengajuan.`, 'success');
+        renderApp();
+        return;
+      }
+ 
+      if (!passInput) {
+        showToast('Login Gagal', 'Kata sandi wajib diisi untuk email ini!', 'error');
+        return;
+      }
+ 
+      let account = ACCOUNTS.find(a => a.email.toLowerCase() === emailInput);
+      if (account && account.pass === passInput) {
+        sessionToken = createEncryptedToken(account);
+        localStorage.setItem('LASKAR_SESSION_TOKEN', sessionToken);
+        currentUser = account;
+        currentTab = account.role === 'dmph' ? 'dmph_review' : 'form';
+        showToast('Login Berhasil', `Selamat datang, ${currentUser.name}!`, 'success');
+        renderApp();
+      } else {
+        showToast('Login Gagal', 'Email atau kata sandi tidak sesuai!', 'error');
+      }
     }
-
+ 
     function handleLogout() {
-      // Muat ulang agar data akun sebelumnya hilang dari memori
-      // Hapus juga salinan data di perangkat
-      auth.signOut()
-        .then(() => db.terminate())
-        .then(() => db.clearPersistence())
-        .catch(err => console.warn(err))
-        .finally(() => location.reload());
+      sessionToken = null;
+      currentUser = null;
+      localStorage.removeItem('LASKAR_SESSION_TOKEN');
+      showToast('Logout Selesai', 'Anda telah keluar dari sesi LASKAR.', 'info');
+      renderApp();
     }
-
+ 
     function switchTab(tab) {
       if (currentUser.role === 'mahasiswa' && (tab === 'dmph_review' || tab === 'archives')) return;
       if (tab === 'archives') selectedArchiveYear = null; 
@@ -1762,7 +1859,6 @@
       const danaFilter = currentAdminFilterDana;
  
       const rows = document.querySelectorAll('.submission-row');
-      let nomor = 0;
       rows.forEach(row => {
         const rowSearch = row.getAttribute('data-search');
         const rowJenis = row.getAttribute('data-jenis');
@@ -1774,7 +1870,6 @@
  
         if (matchSearch && matchJenis && matchDana) {
           row.style.display = '';
-          row.querySelector('.row-no').innerText = ++nomor;
         } else {
           row.style.display = 'none';
         }
@@ -1956,80 +2051,53 @@
       input.value = split[1] !== undefined ? rupiah + ',' + split[1] : rupiah;
     }
  
-    let sedangMemuat = false;
-    let perluMuatUlang = false;
-
-    function tampilkanMemuat(aktif) {
-      let el = document.getElementById('loading-badge');
-      if (!el) {
-        el = document.createElement('div');
-        el.id = 'loading-badge';
-        el.className = 'fixed bottom-5 left-5 z-50 bg-mpq-900 text-white text-xs font-bold px-4 py-3 rounded-2xl shadow-xl';
-        el.innerHTML = '<i class="fa-solid fa-spinner fa-spin mr-2"></i> Memuat data...';
-        document.body.appendChild(el);
-      }
-      el.classList.toggle('hidden', !aktif);
-    }
-
-    // Jangan gambar ulang form, agar isian yang sedang diketik tidak hilang
-    function segarkanTampilan() {
-      if (currentTab === 'form' && document.getElementById('formNamaMahasiswa')) return;
-      renderApp();
-    }
-
-    async function loadSubmissionsFromCloud() {
-      if (!currentUser) return;
-      if (sedangMemuat) { perluMuatUlang = true; return; }
-      sedangMemuat = true;
-      tampilkanMemuat(true);
-
-      const dmph = currentUser.role === 'dmph';
-      const col = db.collection("submissions");
-      const query = dmph ? col : col.where("userEmail", "==", currentUser.email);
-      const ambil = (q, opsi) => q.get(opsi).then(snap => snap.docs.map(d => ({ ...bersih(d.data()), docId: d.id })));
-      const semua = opsi => Promise.all([
-        ambil(query, opsi),
-        dmph ? ambil(db.collection("archives"), opsi) : Promise.resolve([])
-      ]);
-      const pasang = ([subs, arsip]) => {
-        submissions = subs.sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
-        archivedSubmissions = arsip;
-        segarkanTampilan();
-      };
-
-      // 1. Tampilkan dulu salinan di perangkat (kalau ada)
-      try {
-        const lokal = await semua({ source: 'cache' });
-        if (lokal[0].length || lokal[1].length) pasang(lokal);
-      } catch (e) { /* belum ada salinan */ }
-
-      // 2. Perbarui dengan data terbaru dari server
-      try {
-        const [subs, arsip] = await semua();
-        const tahun = new Date().getFullYear();
-        const lama = arsip.filter(a => tahun - parseInt(a.archivePeriod || tahun, 10) > 2);
-        if (lama.length) deleteInChunks("archives", lama).catch(err => console.error(err));
-        pasang([subs, arsip.filter(a => !lama.includes(a))]);
-      } catch (error) {
+    function loadSubmissionsFromCloud() {
+      Promise.all([
+        db.collection("submissions").orderBy("createdAt", "desc").get(),
+        db.collection("archives").get()
+      ]).then(([subSnapshot, archSnapshot]) => {
+        let tempSubmissions = [];
+        subSnapshot.forEach((doc) => {
+          let data = doc.data();
+          data.docId = doc.id; 
+          tempSubmissions.push(data);
+        });
+        submissions = tempSubmissions;
+ 
+        let tempArchives = [];
+        const currentYearNum = new Date().getFullYear();
+        const batchDelete = db.batch();
+        let hasExpiredData = false;
+ 
+        archSnapshot.forEach((doc) => {
+          let data = doc.data();
+          data.docId = doc.id;
+          const archiveYear = parseInt(data.archivePeriod || currentYearNum, 10);
+ 
+          if (currentYearNum - archiveYear > 2) {
+            batchDelete.delete(db.collection("archives").doc(doc.id));
+            hasExpiredData = true;
+          } else {
+            tempArchives.push(data);
+          }
+        });
+ 
+        if (hasExpiredData) {
+          batchDelete.commit().catch(err => console.error("Gagal membersihkan arsip kedaluwarsa:", err));
+        }
+ 
+        archivedSubmissions = tempArchives;
+        renderApp();
+      }).catch((error) => {
         console.error("Gagal mengambil data dari Firestore: ", error);
         showToast('Koneksi Database', 'Gagal memuat data dari cloud.', 'error');
-      } finally {
-        sedangMemuat = false;
-        tampilkanMemuat(false);
-        if (perluMuatUlang) { perluMuatUlang = false; loadSubmissionsFromCloud(); }
-      }
-    }
-
-    window.onload = function() {
-      auth.onAuthStateChanged(u => {
-        currentUser = u ? userDariGoogle(u) : null;
-        if (u && !currentUser) {
-          showToast('Akun Ditolak', 'Gunakan akun Google UMS (ums.ac.id) atau akun DMPH.', 'error');
-          auth.signOut();
-        }
         renderApp();
-        loadSubmissionsFromCloud();
       });
+    }
+ 
+    window.onload = function() {
+      verifyAndLoadSession();
+      loadSubmissionsFromCloud();
     };
   </script>
 </body>
