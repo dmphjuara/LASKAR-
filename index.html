@@ -206,6 +206,22 @@
  
     let currentUser = null; 
     let currentTab = 'form'; 
+    let submissions = []; 
+    let archivedSubmissions = []; 
+    let globalStats = []; // data grafik tanpa nama/rekening
+    let selectedArchiveYear = null; 
+    let currentActiveFile = null;
+    let selectedFileName = '';
+    let selectedFileUrl = '';
+    let currentStatCategory = 'capaian';
+    let mahasiswaStatCategory = 'capaian'; 
+    let archiveStatCategory = 'capaian'; // State filter kategori untuk di dalam arsip
+ 
+    let currentAdminSearch = '';
+    let currentAdminFilterJenis = 'ALL';
+    let currentAdminFilterDana = 'ALL';
+ 
+    const DMPH_EMAIL = 'dmphjuara@gmail.com';
     const auth = firebase.auth();
  
     function userDariGoogle(u) {
