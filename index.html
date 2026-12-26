@@ -34,6 +34,9 @@
     // PERBAIKAN: Aktifkan auto-detect Long Polling untuk mengatasi masalah koneksi/timeout
     db.settings({ experimentalAutoDetectLongPolling: true });
  
+    // Simpan salinan data di perangkat supaya tampil lebih cepat
+    db.enablePersistence().catch(err => console.warn('Cache tidak aktif:', err.code));
+ 
     tailwind.config = {
       theme: {
         extend: {
@@ -100,6 +103,15 @@
     /* Panel putih dibuat tembus pandang agar logo terlihat */
     main .bg-white, #app aside { background-color: rgba(255, 255, 255, 0.45); backdrop-filter: none; }
     main .bg-slate-50\/50, main .bg-slate-50\/60, main .bg-slate-50\/80, main .bg-slate-50 { background-color: rgba(248, 250, 252, 0.35); }
+    /* Sorotan baris saat kursor lewat tetap tembus pandang */
+    main tbody tr:hover { background-color: rgba(22, 163, 74, 0.08) !important; }
+    .custom-scrollbar::-webkit-scrollbar-track { background: transparent; }
+ 
+    /* Header dan menu samping tetap terlihat saat data di-scroll */
+    #app > header { position: sticky; top: 0; z-index: 40; }
+    @media (min-width: 768px) {
+      #app aside { position: sticky; top: 100px; align-self: flex-start; height: calc(100vh - 100px); overflow-y: auto; }
+    }
   </style>
 </head>
 <body class="bg-gradient-to-br from-emerald-50 via-slate-50 to-amber-50/30 text-slate-800 min-h-screen flex flex-col font-serif">
@@ -192,57 +204,26 @@
   <script>
     const MPQ_LOGO_HTML = `<img src="logo-mpq.png" alt="Logo MPQ UMS" class="w-full h-full object-contain" onError="this.onerror=null; this.parentElement.innerHTML='<i class=&quot;fa-solid fa-book-quran text-mpq-900 text-2xl&quot;></i>';" />`;
  
-    const DMPH_EMAIL = 'dmphjuara@gmail.com';
-    const STUDENT_DOMAIN = '@student.ums.ac.id';
+    let currentUser = null; 
+    let currentTab = 'form'; 
     const auth = firebase.auth();
  
-    let currentUser = null;
-    let globalStats = []; // data statistik tanpa identitas
-    let currentTab = 'form'; 
-    let submissions = []; 
-    let archivedSubmissions = []; 
-    let selectedArchiveYear = null; 
-    let currentActiveFile = null;
-    let selectedFileName = '';
-    let selectedFileUrl = '';
-    let currentStatCategory = 'capaian';
-    let mahasiswaStatCategory = 'capaian'; 
-    let archiveStatCategory = 'capaian'; // State filter kategori untuk di dalam arsip
- 
-    let currentAdminSearch = '';
-    let currentAdminFilterJenis = 'ALL';
-    let currentAdminFilterDana = 'ALL';
- 
-    // Cegah teks isian pengguna dijalankan sebagai kode di halaman DMPH
-    const SAFE_CHARS = { '<': '‹', '>': '›', '"': '”', "'": '’', '`': '’', '&': '＆', '\\': '/' };
-    const cleanText = v => String(v ?? '').replace(/[<>"'`&\\]/g, c => SAFE_CHARS[c]);
-    const cleanImage = v => /^data:image\/(jpeg|png);base64,[A-Za-z0-9+\/=]+$/.test(v || '') ? v : '';
-    const TEXT_FIELDS = ['userEmail','pengusulName','pengusulNim','jenisAjuan','nominalDetail','namaEvent','namaCabang','level','jenisKompetisi','juara','namaTim','rekeningProvider','nomorRekening','sertifikatName','statusDana','createdAt'];
- 
-    function readDocs(snapshot) {
-      const list = [];
-      snapshot.forEach(doc => {
-        if (!/^[\w-]+$/.test(doc.id)) return;
-        const raw = doc.data(), data = {};
-        Object.keys(raw).forEach(k => { data[k] = cleanText(raw[k]); });
-        TEXT_FIELDS.forEach(k => { data[k] = data[k] || ''; });
-        data.fileUrl = cleanImage(raw.fileUrl);
-        data.buktiTransferUrl = cleanImage(raw.buktiTransferUrl);
-        data.docId = doc.id;
-        list.push(data);
-      });
-      return list;
-    }
- 
-    function userFromAuth(user) {
-      if (!user || !user.email || !user.emailVerified) return null;
-      const email = user.email.toLowerCase();
+    function userDariGoogle(u) {
+      const email = (u.email || '').toLowerCase();
       if (email === DMPH_EMAIL) return { email, name: 'DMPH JUARA', nim: 'PENGURUS-DMPH', role: 'dmph' };
-      if (email.endsWith(STUDENT_DOMAIN)) {
-        const nim = cleanText(email.split('@')[0].toUpperCase());
-        return { email, name: cleanText(user.displayName) || `MAHASISWA (${nim})`, nim, role: 'mahasiswa' };
+      if (email.endsWith('@student.ums.ac.id') || email.endsWith('@ums.ac.id')) {
+        const nim = email.split('@')[0].toUpperCase();
+        return { email, name: u.displayName || `MAHASISWA (${nim})`, nim, role: 'mahasiswa' };
       }
       return null;
+    }
+ 
+    // Netralkan karakter yang bisa menyisipkan kode ke halaman
+    function bersih(data) {
+      const ganti = { '<': '‹', '>': '›', '"': '”', "'": '’', '`': '’', '&': '＆', '\\': '＼' };
+      const hasil = {};
+      for (const k in data) hasil[k] = String(data[k] ?? '').replace(/[<>"'`&\\]/g, c => ganti[c]);
+      return hasil;
     }
  
     function renderApp() {
@@ -380,11 +361,10 @@
             </div>
  
             <div class="p-8 space-y-5">
-              <button onclick="handleGoogleLogin()" class="w-full py-3 bg-gradient-to-r from-mpq-800 to-mpq-900 text-white font-bold rounded-2xl text-sm transition shadow-lg flex items-center justify-center space-x-2">
-                <i class="fa-solid fa-right-to-bracket text-xs"></i>
-                <span>Masuk dengan Google</span>
+              <p class="text-sm text-slate-600 text-center">Gunakan akun Google <b>@student.ums.ac.id</b> atau <b>@ums.ac.id</b>. Pengurus: gunakan akun DMPH.</p>
+              <button onclick="loginGoogle()" class="w-full py-3 bg-mpq-800 hover:bg-mpq-900 text-white font-bold rounded-2xl text-sm">
+                <i class="fa-brands fa-google mr-2"></i> Masuk dengan Google
               </button>
-              <p class="text-xs text-slate-500 text-center">Mahasiswa: gunakan akun @student.ums.ac.id</p>
             </div>
           </div>
         </div>
@@ -633,6 +613,7 @@
               <table class="w-full text-left border-collapse">
                 <thead>
                   <tr class="bg-slate-800 text-white text-xs font-bold uppercase tracking-wider border-b border-slate-700">
+                    <th class="py-3.5 px-4 text-center">No</th>
                     <th class="py-3.5 px-4">ID / Tanggal</th>
                     <th class="py-3.5 px-4">Jenis Ajuan</th>
                     <th class="py-3.5 px-4">Nominal</th>
@@ -649,15 +630,16 @@
                 <tbody class="divide-y divide-slate-100 text-xs">
                   ${mySubmissions.length === 0 ? `
                     <tr>
-                      <td colspan="11" class="py-16 text-center text-slate-400">
+                      <td colspan="12" class="py-16 text-center text-slate-400">
                         <div class="w-16 h-16 rounded-3xl bg-slate-100 flex items-center justify-center text-slate-400 text-2xl mx-auto mb-3">
                           <i class="fa-solid fa-box-open"></i>
                         </div>
                         Belum ada riwayat pengajuan. Klik "Buat Ajuan Baru" untuk memulai.
                       </td>
                     </tr>
-                  ` : mySubmissions.map((sub) => `
+                  ` : mySubmissions.map((sub, i) => `
                     <tr class="hover:bg-slate-50/80 transition">
+                      <td class="py-4 px-4 text-center font-bold text-slate-600">${i + 1}</td>
                       <td class="py-4 px-4 font-serif font-bold text-mpq-800">
                         ${sub.docId ? sub.docId.substring(0, 8) + '...' : '-'}
                         <p class="text-[10px] text-slate-400 font-serif font-normal mt-0.5">${sub.createdAt}</p>
@@ -710,9 +692,9 @@
                         `}
                       </td>
                       <td class="py-4 px-4 text-center">
-                        ${['Disetujui','Dana Dicairkan'].includes(sub.statusDana) ? '<span class="text-slate-400">-</span>' : `<button onclick="deleteSubmission('${sub.docId}')" title="Hapus Pengajuan" class="w-9 h-9 bg-rose-50 hover:bg-rose-600 text-rose-600 hover:text-white rounded-xl transition flex items-center justify-center border border-rose-200 mx-auto shadow-sm">
+                        ${['Belum Diproses', 'Peserta (Tanpa Dana)'].includes(sub.statusDana) ? `<button onclick="deleteSubmission('${sub.docId}')" title="Hapus Pengajuan" class="w-9 h-9 bg-rose-50 hover:bg-rose-600 text-rose-600 hover:text-white rounded-xl transition flex items-center justify-center border border-rose-200 mx-auto shadow-sm">
                           <i class="fa-solid fa-trash-can text-sm"></i>
-                        </button>`}
+                        </button>` : ''}
                       </td>
                     </tr>
                   `).join('')}
@@ -728,7 +710,7 @@
     function renderMahasiswaStatisticsView() {
       // seluruh pengajuan, sama seperti panel DMPH
       const mySubs = globalStats;
-      
+ 
       const totalAjuan = mySubs.length;
       const totalJuara1 = mySubs.filter(s => (s.juara || '').trim().toLowerCase() === 'juara 1').length;
       const totalJuara2 = mySubs.filter(s => (s.juara || '').trim().toLowerCase() === 'juara 2').length;
@@ -1100,6 +1082,7 @@
               <table class="w-full text-left border-collapse" id="admin-table">
                 <thead>
                   <tr class="bg-mpq-900 text-white text-xs font-bold uppercase tracking-wider">
+                    <th class="py-3.5 px-4 text-center">No</th>
                     <th class="py-3.5 px-4">Pengusul & Event</th>
                     <th class="py-3.5 px-4">Jenis Ajuan</th>
                     <th class="py-3.5 px-4">Nominal</th>
@@ -1115,14 +1098,15 @@
                 <tbody class="divide-y divide-slate-100 text-xs">
                   ${submissions.length === 0 ? `
                     <tr>
-                      <td colspan="10" class="py-16 text-center text-slate-400">
+                      <td colspan="11" class="py-16 text-center text-slate-400">
                         Belum ada berkas pengajuan yang masuk ke sistem DMPH.
                       </td>
                     </tr>
-                  ` : submissions.map((sub) => {
+                  ` : submissions.map((sub, i) => {
                     const isNonJuara = (sub.jenisAjuan || '').trim() === 'Non-Juara' || (sub.jenisAjuan || '').trim() === 'Apresiasi/Non-Juara';
                     return `
                     <tr class="hover:bg-slate-50/80 transition submission-row" id="row-${sub.docId}" data-search="${sub.pengusulName.toLowerCase()} ${sub.pengusulNim.toLowerCase()} ${sub.namaEvent.toLowerCase()} ${sub.namaCabang ? sub.namaCabang.toLowerCase() : ''}" data-jenis="${sub.jenisAjuan || 'Insentif'}" data-dana="${sub.statusDana}">
+                      <td class="row-no py-4 px-4 text-center font-bold text-slate-600">${i + 1}</td>
                       <td class="py-4 px-4">
                         <p class="font-bold text-slate-900 text-sm">${sub.pengusulName}</p>
                         <p class="text-[11px] font-serif text-slate-500">${sub.pengusulNim}</p>
@@ -1351,7 +1335,8 @@
                 <table class="w-full text-left border-collapse">
                   <thead>
                     <tr class="bg-slate-800 text-white text-xs font-bold uppercase tracking-wider">
-                      <th class="py-3.5 px-4">Pengusul & Event</th>
+                      <th class="py-3.5 px-4 text-center">No</th>
+                    <th class="py-3.5 px-4">Pengusul & Event</th>
                       <th class="py-3.5 px-4">Jenis Ajuan</th>
                       <th class="py-3.5 px-4">Nominal & Rekening</th>
                       <th class="py-3.5 px-4">Cabang Lomba</th>
@@ -1364,11 +1349,12 @@
                   <tbody class="divide-y divide-slate-100 text-xs">
                     ${filteredArchivedList.length === 0 ? `
                       <tr>
-                        <td colspan="8" class="py-16 text-center text-slate-400">Belum ada data pada periode ${selectedArchiveYear}.</td>
+                        <td colspan="9" class="py-16 text-center text-slate-400">Belum ada data pada periode ${selectedArchiveYear}.</td>
                       </tr>
-                    ` : filteredArchivedList.map((sub) => `
+                    ` : filteredArchivedList.map((sub, i) => `
                       <tr class="hover:bg-slate-50/80 transition">
-                        <td class="py-4 px-4">
+                        <td class="py-4 px-4 text-center font-bold text-slate-600">${i + 1}</td>
+                      <td class="py-4 px-4">
                           <p class="font-bold text-slate-900 text-sm">${sub.pengusulName}</p>
                           <p class="text-[11px] font-serif text-slate-500">${sub.pengusulNim}</p>
                           <p class="font-bold text-xs text-mpq-800 mt-1">${sub.namaEvent}</p>
@@ -1465,18 +1451,30 @@
       return `<span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl text-[11px] font-bold bg-slate-100 text-slate-600 border border-slate-200"><i class="fa-solid fa-clock text-slate-400"></i> Belum Diproses</span>`;
     }
  
-    function handleGoogleLogin() {
+    function loginGoogle() {
       const provider = new firebase.auth.GoogleAuthProvider();
       provider.setCustomParameters({ prompt: 'select_account' });
       auth.signInWithPopup(provider).catch(err => {
         console.error(err);
-        showToast('Login Gagal', err.code || err.message, 'error');
+        const pesan = {
+          'auth/unauthorized-domain': 'Domain ' + location.hostname + ' belum didaftarkan di Firebase (Authorized domains).',
+          'auth/operation-not-allowed': 'Login Google belum diaktifkan di Firebase Console.',
+          'auth/operation-not-supported-in-this-environment': 'Buka lewat alamat web (https), bukan dari file di perangkat.',
+          'auth/popup-blocked': 'Popup diblokir browser. Izinkan popup lalu coba lagi.',
+          'auth/popup-closed-by-user': 'Jendela login ditutup sebelum selesai.'
+        };
+        showToast('Login Gagal', pesan[err.code] || ('Coba lagi di Chrome atau Safari. ' + (err.code || '')), 'error');
       });
     }
  
     function handleLogout() {
-      // muat ulang agar data akun sebelumnya hilang dari memori
-      auth.signOut().then(() => location.reload());
+      // Muat ulang agar data akun sebelumnya hilang dari memori
+      // Hapus juga salinan data di perangkat
+      auth.signOut()
+        .then(() => db.terminate())
+        .then(() => db.clearPersistence())
+        .catch(err => console.warn(err))
+        .finally(() => location.reload());
     }
  
     function switchTab(tab) {
@@ -1695,8 +1693,8 @@
       db.collection("submissions").doc(docId).update({ 
         statusDana: newStatus 
       }).then(() => {
-        const changed = submissions.find(s => s.docId === docId);
-        if (changed) changed.statusDana = newStatus;
+        const diubah = submissions.find(x => x.docId === docId);
+        if (diubah) diubah.statusDana = newStatus;
         publishStats();
         showToast('Berhasil', `Status dana diperbarui menjadi ${newStatus}.`, 'success');
       }).catch((err) => {
@@ -1756,6 +1754,7 @@
       const danaFilter = currentAdminFilterDana;
  
       const rows = document.querySelectorAll('.submission-row');
+      let nomor = 0;
       rows.forEach(row => {
         const rowSearch = row.getAttribute('data-search');
         const rowJenis = row.getAttribute('data-jenis');
@@ -1767,6 +1766,7 @@
  
         if (matchSearch && matchJenis && matchDana) {
           row.style.display = '';
+          row.querySelector('.row-no').innerText = ++nomor;
         } else {
           row.style.display = 'none';
         }
@@ -1948,56 +1948,97 @@
       input.value = split[1] !== undefined ? rupiah + ',' + split[1] : rupiah;
     }
  
-    // ringkasan tanpa nama/rekening untuk grafik mahasiswa
-    function publishStats() {
-      const items = submissions.map(x => ({ juara: x.juara, jenisAjuan: x.jenisAjuan, level: x.level, statusDana: x.statusDana }));
-      db.collection("stats").doc("global").set({ items }).catch(err => console.error(err));
+    let sedangMemuat = false;
+    let perluMuatUlang = false;
+ 
+    function tampilkanMemuat(aktif) {
+      let el = document.getElementById('loading-badge');
+      if (!el) {
+        el = document.createElement('div');
+        el.id = 'loading-badge';
+        el.className = 'fixed bottom-5 left-5 z-50 bg-mpq-900 text-white text-xs font-bold px-4 py-3 rounded-2xl shadow-xl';
+        el.innerHTML = '<i class="fa-solid fa-spinner fa-spin mr-2"></i> Memuat data...';
+        document.body.appendChild(el);
+      }
+      el.classList.toggle('hidden', !aktif);
     }
  
-    function loadSubmissionsFromCloud() {
+    // Jangan gambar ulang form, agar isian yang sedang diketik tidak hilang
+    function segarkanTampilan() {
+      if (currentTab === 'form' && document.getElementById('formNamaMahasiswa')) return;
+      renderApp();
+    }
+ 
+    // Ringkasan tanpa identitas untuk grafik mahasiswa (hanya DMPH yang menulis)
+    function publishStats() {
+      const items = submissions.map(x => ({ juara: x.juara || '', jenisAjuan: x.jenisAjuan || '', level: x.level || '', statusDana: x.statusDana || '' }));
+      db.collection("stats").doc("global").set({ items }).catch(err => console.error("Gagal memperbarui grafik:", err));
+    }
+ 
+    async function loadSubmissionsFromCloud() {
       if (!currentUser) return;
-      const isDmph = currentUser.role === 'dmph';
+      if (sedangMemuat) { perluMuatUlang = true; return; }
+      sedangMemuat = true;
+      tampilkanMemuat(true);
+ 
+      const dmph = currentUser.role === 'dmph';
       const col = db.collection("submissions");
-      const jobs = isDmph
-        ? [col.get(), db.collection("archives").get()]
-        : [col.where("userEmail", "==", currentUser.email).get(), db.collection("stats").doc("global").get()];
+      const query = dmph ? col : col.where("userEmail", "==", currentUser.email);
+      const ambil = (q, opsi) => q.get(opsi).then(snap => snap.docs.map(d => ({ ...bersih(d.data()), docId: d.id })));
+      const semua = opsi => Promise.all([
+        ambil(query, opsi),
+        dmph ? ambil(db.collection("archives"), opsi) : Promise.resolve([])
+      ]);
+      const pasang = ([subs, arsip]) => {
+        submissions = subs.sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+        archivedSubmissions = arsip;
+        segarkanTampilan();
+      };
  
-      Promise.all(jobs).then(([subSnap, second]) => {
-        submissions = readDocs(subSnap).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+      // 1. Tampilkan dulu salinan di perangkat (kalau ada)
+      try {
+        const lokal = await semua({ source: 'cache' });
+        if (lokal[0].length || lokal[1].length) pasang(lokal);
+      } catch (e) { /* belum ada salinan */ }
  
-        if (isDmph) {
-          const year = new Date().getFullYear();
-          const all = readDocs(second);
-          const expired = all.filter(a => year - parseInt(a.archivePeriod || year, 10) > 2);
-          if (expired.length) deleteInChunks("archives", expired).catch(err => console.error(err));
-          archivedSubmissions = all.filter(a => !expired.includes(a));
- 
+      // 2. Perbarui dengan data terbaru dari server
+      try {
+        const [subs, arsip] = await semua();
+        const tahun = new Date().getFullYear();
+        const lama = arsip.filter(a => tahun - parseInt(a.archivePeriod || tahun, 10) > 2);
+        if (lama.length) deleteInChunks("archives", lama).catch(err => console.error(err));
+        if (dmph) {
+          submissions = subs;
           publishStats();
         } else {
-          globalStats = (second.exists && second.data().items) || [];
+          try {
+            const ringkasan = await db.collection("stats").doc("global").get();
+            globalStats = (ringkasan.exists && ringkasan.data().items) || [];
+          } catch (e) {
+            console.error("Gagal memuat grafik:", e);
+            showToast('Grafik', 'Data grafik belum bisa dimuat. Cek Firestore Rules.', 'error');
+          }
         }
-        renderApp();
-      }).catch(error => {
+        pasang([subs, arsip.filter(a => !lama.includes(a))]);
+      } catch (error) {
         console.error("Gagal mengambil data dari Firestore: ", error);
-        showToast('Koneksi Database', `Gagal memuat data: ${error.code || error.message}`, 'error');
-        renderApp();
-      });
+        showToast('Koneksi Database', 'Gagal memuat data dari cloud.', 'error');
+      } finally {
+        sedangMemuat = false;
+        tampilkanMemuat(false);
+        if (perluMuatUlang) { perluMuatUlang = false; loadSubmissionsFromCloud(); }
+      }
     }
  
     window.onload = function() {
-      localStorage.removeItem('LASKAR_SESSION_TOKEN');
-      auth.onAuthStateChanged(user => {
-        currentUser = userFromAuth(user);
-        if (user && !currentUser) {
-          showToast('Akun Tidak Diizinkan', 'Gunakan akun @student.ums.ac.id.', 'error');
+      auth.onAuthStateChanged(u => {
+        currentUser = u ? userDariGoogle(u) : null;
+        if (u && !currentUser) {
+          showToast('Akun Ditolak', 'Gunakan akun Google UMS (ums.ac.id) atau akun DMPH.', 'error');
           auth.signOut();
-          return;
-        }
-        if (currentUser) {
-          currentTab = currentUser.role === 'dmph' ? 'dmph_review' : 'form';
-          loadSubmissionsFromCloud();
         }
         renderApp();
+        loadSubmissionsFromCloud();
       });
     };
   </script>
