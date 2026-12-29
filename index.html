@@ -113,6 +113,42 @@
       #app aside { position: sticky; top: 100px; align-self: flex-start; height: calc(100vh - 100px); overflow-y: auto; }
     }
   </style>
+ 
+  <style>
+    /* ===== Tampilan HP (otomatis di layar sempit) ===== */
+    @media (max-width: 767px) {
+      html, body { overflow-x: clip; }
+      input, select, textarea { font-size: 16px !important; } /* cegah zoom otomatis di iPhone */
+ 
+      #app > header > div { max-width: 100%; padding: 8px 12px; gap: 8px; }
+      #app > header h1 { font-size: 1.25rem; line-height: 1.5rem; }
+      #app > header p { font-size: 10px; line-height: 13px; }
+      #app > header .w-12 { width: 40px; height: 40px; }
+ 
+      /* Menu samping jadi baris menu di bawah header */
+      #app aside { position: sticky; top: var(--tinggi-header, 62px); z-index: 30; padding: 8px; border-right: 0; border-bottom: 1px solid #e2e8f0; background-color: rgba(255,255,255,0.96); }
+      #app aside > div:first-child > div:first-child, #app aside > div:first-child > div > p, #app aside > div:last-child { display: none; }
+      #app aside > div:first-child > :not([hidden]) ~ :not([hidden]) { margin-top: 0; }
+      #app aside .space-y-1\.5 { display: flex; gap: 6px; }
+      #app aside .space-y-1\.5 > button { margin: 0; flex: 1 1 0; min-width: 0; flex-direction: column; justify-content: center; gap: 2px; padding: 8px 4px; text-align: center; font-size: 11px; line-height: 14px; }
+      #app aside button > div { flex-direction: column; gap: 4px; }
+      #app aside button > div > * { margin: 0 !important; }
+ 
+      #app main { padding: 12px; min-width: 0; width: 100%; overflow: visible; }
+ 
+      /* Tabel jadi kartu, tidak perlu geser ke samping */
+      main table, main tbody, main tr, main td { display: block; width: 100%; }
+      main thead { display: none; }
+      main tbody tr { margin: 0 0 12px; padding: 8px 0; border: 1px solid #d1d5db; border-radius: 16px; background: rgba(255,255,255,0.85); }
+      main tbody td { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; padding: 6px 12px !important; text-align: right !important; white-space: normal; overflow-wrap: anywhere; }
+      main tbody td[data-label]::before { content: attr(data-label); flex: 0 0 34%; text-align: left; font-weight: 700; color: #64748b; font-size: 11px; }
+      main tbody td[colspan] { display: block; text-align: center !important; }
+      main tbody td > * { min-width: 0; }
+ 
+      #toast-container { left: 12px; right: 12px; bottom: 12px; }
+      #file-modal > div, #archive-modal > div { max-height: 90vh; overflow-y: auto; }
+    }
+  </style>
 </head>
 <body class="bg-gradient-to-br from-emerald-50 via-slate-50 to-amber-50/30 text-slate-800 min-h-screen flex flex-col font-serif">
  
@@ -2050,6 +2086,34 @@
         loadSubmissionsFromCloud();
       });
     };
+  </script>
+ 
+  <script>
+    // Beri label tiap sel tabel dari judul kolomnya (dipakai tampilan HP)
+    (function () {
+      function sesuaikan() {
+        document.querySelectorAll('#app table').forEach(tabel => {
+          const judul = [...tabel.querySelectorAll('thead th')].map(th => th.textContent.trim());
+          tabel.querySelectorAll('tbody tr').forEach(tr => {
+            [...tr.children].forEach((td, i) => {
+              if (td.hasAttribute('colspan') || !judul[i]) return;
+              td.setAttribute('data-label', judul[i]);
+              // bungkus isi sel agar tetap tersusun ke bawah di dalam kartu
+              if (!td.querySelector(':scope > .isi-sel')) {
+                const isi = document.createElement('div');
+                isi.className = 'isi-sel';
+                isi.append(...td.childNodes);
+                td.append(isi);
+              }
+            });
+          });
+        });
+        const header = document.querySelector('#app > header');
+        if (header) document.documentElement.style.setProperty('--tinggi-header', header.offsetHeight + 'px');
+      }
+      new MutationObserver(sesuaikan).observe(document.getElementById('app'), { childList: true, subtree: true });
+      window.addEventListener('resize', sesuaikan);
+    })();
   </script>
 </body>
 </html>
